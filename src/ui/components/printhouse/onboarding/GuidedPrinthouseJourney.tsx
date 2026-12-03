@@ -742,13 +742,7 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
         setUploadingPaperDb(true);
         setPaperDbError(null);
         try {
-            const rawText = await file.text();
-            const lines = rawText
-                .split(/\r?\n/)
-                .map(l => l.trim())
-                .filter(Boolean);
-
-            const parsedRows: Array<{
+            let parsedRows: Array<{
                 material_name: string;
                 material_type: string;
                 substrate_class: string;
@@ -758,43 +752,71 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                 cost_per_unit?: number;
             }> = [];
 
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i];
-                const sep = line.includes(';') ? ';' : ',';
-                const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
-                if (cols.length < 2) continue;
-                // Skip header row
-                if (i === 0 && /(?:name|brand|sorte|papel|paper|gramm|gsm)/i.test(cols[0])) continue;
+            const lowerFileName = (file.name || '').toLowerCase();
+            const isBinaryCatalog =
+                file.type === 'application/pdf' ||
+                lowerFileName.endsWith('.pdf') ||
+                lowerFileName.endsWith('.xlsx') ||
+                lowerFileName.endsWith('.ods');
 
-                const name = cols[0];
-                const gsmVal = Number(String(cols[1] || '').replace(/[^0-9.,]/g, '').replace(',', '.'));
-                if (!name || !Number.isFinite(gsmVal) || gsmVal <= 0) continue;
-
-                const format = cols[2] && cols[2].length >= 3 ? cols[2] : '70x100';
-                const priceVal = cols[3] ? Number(String(cols[3]).replace(/[^0-9.,]/g, '').replace(',', '.')) : undefined;
-                const lowerName = name.toLowerCase();
-                const substrateClass = /(?:karton|board|cartulina|invercote)/.test(lowerName)
-                    ? 'BOARD'
-                    : /(?:bilderdruck|silk|matt|gloss|coated|estucado|magno|satin|g-print)/.test(lowerName)
-                        ? 'COATED'
-                        : 'UNCOATED';
-                const finishType = lowerName.includes('gloss') || lowerName.includes('glanz')
-                    ? 'GLOSS'
-                    : lowerName.includes('silk') || lowerName.includes('satin')
-                        ? 'SILK'
-                        : lowerName.includes('matt') || lowerName.includes('bilderdruck')
-                            ? 'MATT'
-                            : 'UNCOATED';
-
-                parsedRows.push({
-                    material_name: `${name} ${gsmVal}g`,
-                    material_type: 'PAPER',
-                    substrate_class: substrateClass,
-                    sheet_format: format,
-                    finish_type: finishType,
-                    gsm: Math.round(gsmVal),
-                    ...(priceVal && Number.isFinite(priceVal) && priceVal > 0 ? { cost_per_unit: priceVal } : {})
+            if (isBinaryCatalog) {
+                const formData = new FormData();
+                formData.append('file', file);
+                const parseRes = await fetch('/api/printhouse/onboarding/materials/parse-file', {
+                    method: 'POST',
+                    headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
+                    body: formData
                 });
+                const parsePayload = await parseRes.json().catch(() => ({}));
+                if (!parseRes.ok || !parsePayload.ok || !Array.isArray(parsePayload.materials)) {
+                    throw new Error(parsePayload.message || t('guided.products.paperDbErrEmpty'));
+                }
+                parsedRows = parsePayload.materials;
+            } else {
+                const rawText = await file.text();
+                const lines = rawText
+                    .split(/\r?\n/)
+                    .map(l => l.trim())
+                    .filter(Boolean);
+
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i];
+                    const sep = line.includes(';') ? ';' : ',';
+                    const cols = line.split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+                    if (cols.length < 2) continue;
+                    // Skip header row
+                    if (i === 0 && /(?:name|brand|sorte|papel|paper|gramm|gsm)/i.test(cols[0])) continue;
+
+                    const name = cols[0];
+                    const gsmVal = Number(String(cols[1] || '').replace(/[^0-9.,]/g, '').replace(',', '.'));
+                    if (!name || !Number.isFinite(gsmVal) || gsmVal <= 0) continue;
+
+                    const format = cols[2] && cols[2].length >= 3 ? cols[2] : '70x100';
+                    const priceVal = cols[3] ? Number(String(cols[3]).replace(/[^0-9.,]/g, '').replace(',', '.')) : undefined;
+                    const lowerName = name.toLowerCase();
+                    const substrateClass = /(?:karton|board|cartulina|invercote)/.test(lowerName)
+                        ? 'BOARD'
+                        : /(?:bilderdruck|silk|matt|gloss|coated|estucado|magno|satin|g-print)/.test(lowerName)
+                            ? 'COATED'
+                            : 'UNCOATED';
+                    const finishType = lowerName.includes('gloss') || lowerName.includes('glanz')
+                        ? 'GLOSS'
+                        : lowerName.includes('silk') || lowerName.includes('satin')
+                            ? 'SILK'
+                            : lowerName.includes('matt') || lowerName.includes('bilderdruck')
+                                ? 'MATT'
+                                : 'UNCOATED';
+
+                    parsedRows.push({
+                        material_name: `${name} ${gsmVal}g`,
+                        material_type: 'PAPER',
+                        substrate_class: substrateClass,
+                        sheet_format: format,
+                        finish_type: finishType,
+                        gsm: Math.round(gsmVal),
+                        ...(priceVal && Number.isFinite(priceVal) && priceVal > 0 ? { cost_per_unit: priceVal } : {})
+                    });
+                }
             }
 
             if (parsedRows.length === 0) {

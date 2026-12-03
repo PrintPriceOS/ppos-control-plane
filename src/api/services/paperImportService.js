@@ -27,6 +27,7 @@ const zlib = require('zlib');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./mysqlClient');
 const { normalizeMultilingualPaperAttributes } = require('./paperMaterialsNormalizationService');
+const aiProviderAdapter = require('./aiProviderAdapter');
 
 const NORMALIZATION_RULES_VERSION = '1.1.0';
 
@@ -37,10 +38,15 @@ const MAX_CELLS_PER_ROW = 100;
 
 /**
  * Detect file format from buffer content.
- * Returns 'ODS' | 'XLSX' | 'CSV' | 'UNKNOWN'
+ * Returns 'ODS' | 'XLSX' | 'CSV' | 'PDF' | 'UNKNOWN'
  */
 function detectFormat(buffer) {
     if (!buffer || buffer.length < 4) return 'UNKNOWN';
+
+    // Check %PDF- magic bytes
+    if (buffer.length >= 5 && buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46 && buffer[4] === 0x2D) {
+        return 'PDF';
+    }
 
     // Check PK magic number (Zip archive: ODS or XLSX)
     if (buffer[0] === 0x50 && buffer[1] === 0x4B && buffer[2] === 0x03 && buffer[3] === 0x04) {
@@ -421,6 +427,327 @@ function parseXlsxBuffer(buffer, targetSheetName = null) {
     }
 
     return resultSheets;
+}
+
+/**
+ * Deterministic parser converting extracted PDF text into a canonical sheet table
+ * ({ sheetName, headers, rows }) compatible with normalizeRowData & validateHeaderSchema.
+ */
+function parsePdfTextToTable(combinedText) {
+    if (!combinedText || typeof combinedText !== 'string') {
+        return { sheetName: 'PDF_Page_1', headers: [], rows: [] };
+    }
+
+    const rawLines = combinedText
+        .split(/\r?\n/)
+        .map(line => line.replace(/\u00A0/g, ' ').trim())
+        .filter(Boolean);
+
+    if (rawLines.length === 0) {
+        return { sheetName: 'PDF_Page_1', headers: [], rows: [] };
+    }
+
+    // Strategy A: Detect a tabular header row (tab, pipe, semicolon, comma, or multi-space delimited)
+    const headerKeywordPattern = /\b(product_name|product|name|paper|papel|sorte|bezeichnung|nosaukums|gsm|grams?|grammage|gramaje|grammatur|weight|width_mm|width|ancho|breite|height_mm|height|alto|h[oö]he|format|size|medida|price|precio|preis|finish|coat|caliper|microns?|grain)\b/gi;
+    let headerIdx = -1;
+    let splitRegex = null;
+
+    const candidateSeparators = [
+        { test: line => line.includes('\t'), split: /\t+/ },
+        { test: line => line.includes('|'), split: /\s*\|\s*/ },
+        { test: line => (line.match(/;/g) || []).length >= 2, split: /\s*;\s*/ },
+        { test: line => (line.match(/,/g) || []).length >= 2, split: /\s*,\s*/ },
+        { test: line => /\s{2,}/.test(line), split: /\s{2,}/ }
+    ];
+
+    for (let i = 0; i < Math.min(rawLines.length, 30); i++) {
+        const line = rawLines[i];
+        const keywordMatches = line.match(headerKeywordPattern) || [];
+        const uniqueKeywords = new Set(keywordMatches.map(k => k.toLowerCase()));
+        if (uniqueKeywords.size >= 2) {
+            for (const sep of candidateSeparators) {
+                if (sep.test(line)) {
+                    const cols = line.split(sep.split).map(c => c.trim()).filter(Boolean);
+                    if (cols.length >= 2) {
+                        headerIdx = i;
+                        splitRegex = sep.split;
+                        break;
+                    }
+                }
+            }
+            if (headerIdx !== -1) break;
+        }
+    }
+
+    if (headerIdx !== -1 && splitRegex) {
+        const rawHeaders = rawLines[headerIdx].split(splitRegex).map(c => c.trim()).filter(Boolean);
+        const upperHeaders = rawHeaders.map(h => h.toUpperCase());
+        const hasFormatCol = upperHeaders.some(h => ['FORMAT', 'SIZE', 'DIMENSION', 'DIMENSIONS', 'FORMATO', 'MEDIDA'].includes(h));
+        const hasWidthCol = upperHeaders.some(h => HEADER_CANONICAL_ALIASES.WIDTH.includes(h));
+        const hasHeightCol = upperHeaders.some(h => HEADER_CANONICAL_ALIASES.HEIGHT.includes(h));
+
+        const normalizedHeaders = [...rawHeaders];
+        const formatColIdx = upperHeaders.findIndex(h => ['FORMAT', 'SIZE', 'DIMENSION', 'DIMENSIONS', 'FORMATO', 'MEDIDA'].includes(h));
+        if (hasFormatCol && (!hasWidthCol || !hasHeightCol)) {
+            if (!hasWidthCol) normalizedHeaders.push('width_mm');
+            if (!hasHeightCol) normalizedHeaders.push('height_mm');
+        }
+
+        const dataRows = [];
+        for (let i = headerIdx + 1; i < rawLines.length && dataRows.length < MAX_TOTAL_ROWS; i++) {
+            const line = rawLines[i];
+            if (/^page\s+\d+/i.test(line) || /^-{3,}$/.test(line)) continue;
+            const cells = line.split(splitRegex).map(c => c.trim());
+            if (cells.length < 2 || !cells.some(Boolean)) continue;
+
+            // If a FORMAT column exists without explicit width/height columns, extract explicit dims without guessing units
+            if (hasFormatCol && formatColIdx >= 0 && (!hasWidthCol || !hasHeightCol)) {
+                const fmtCell = cells[formatColIdx] || '';
+                const parsedFmt = parseFormatDimensions(fmtCell);
+                while (cells.length < rawHeaders.length) cells.push('');
+                if (!hasWidthCol) cells.push(parsedFmt && parsedFmt.widthMm ? String(parsedFmt.widthMm) : '');
+                if (!hasHeightCol) cells.push(parsedFmt && parsedFmt.heightMm ? String(parsedFmt.heightMm) : '');
+            }
+
+            dataRows.push({
+                fileRowNumber: i + 1,
+                cells
+            });
+        }
+
+        if (dataRows.length > 0 && validateHeaderSchema(normalizedHeaders).valid) {
+            return {
+                sheetName: 'PDF_Table',
+                headers: normalizedHeaders,
+                rows: dataRows
+            };
+        }
+    }
+
+    // Strategy B: Line-by-line paper catalog parser (for PDFs where text extraction collapses columns into single spaces)
+    // Example lines:
+    //   "G-Print 115g 70x100 cm 1.25 EUR/kg"
+    //   "Munken Lynx Rough 120 g/m2 640 x 900 mm"
+    //   "Magno Satin 150 gsm 700x1000mm 1,35 €"
+    const parsedLineRows = [];
+    const gsmRegex = /\b(\d{2,3})\s*(?:g\/m[²2]|gsm|gr\.?|g)\b/i;
+    const dimRegex = /\b(\d{2,4}(?:[.,]\d+)?)\s*[x×\*]\s*(\d{2,4}(?:[.,]\d+)?)\s*(mm|cm|m)?\b/i;
+    const priceRegex = /\b(\d+(?:[.,]\d{1,4})?)\s*(?:€|eur|usd|\$|gbp|£)(?:\s*\/\s*(?:kg|t|ton|1000|sheet|hoja))?/i;
+
+    for (let i = 0; i < rawLines.length && parsedLineRows.length < MAX_TOTAL_ROWS; i++) {
+        const line = rawLines[i];
+        const gsmMatch = line.match(gsmRegex);
+        if (!gsmMatch) continue;
+
+        const gsm = parseInt(gsmMatch[1], 10);
+        if (!Number.isInteger(gsm) || gsm < 30 || gsm > 1000) continue;
+
+        const dimMatch = line.match(dimRegex);
+        const priceMatch = line.match(priceRegex);
+
+        // Extract product name: text before the earliest gsm/dim match
+        let cutIndex = gsmMatch.index;
+        if (dimMatch && dimMatch.index < cutIndex) cutIndex = dimMatch.index;
+        let productName = line.slice(0, cutIndex).replace(/[\s,;|:\-]+$/, '').trim();
+        if (!productName) {
+            // Fallback: strip gsm, dim, price tokens from line
+            productName = line
+                .replace(gsmRegex, '')
+                .replace(dimRegex, '')
+                .replace(priceRegex, '')
+                .replace(/\s{2,}/g, ' ')
+                .replace(/^[\s,;|:\-]+|[\s,;|:\-]+$/g, '')
+                .trim();
+        }
+        if (!productName || productName.length < 2) continue;
+
+        let formatStr = '';
+        let widthMm = '';
+        let heightMm = '';
+        if (dimMatch) {
+            const rawW = parseFloat(dimMatch[1].replace(',', '.'));
+            const rawH = parseFloat(dimMatch[2].replace(',', '.'));
+            const unit = (dimMatch[3] || '').toLowerCase();
+            formatStr = `${dimMatch[1]}x${dimMatch[2]}${unit ? ' ' + unit : ''}`;
+            if (unit === 'mm') {
+                widthMm = String(rawW);
+                heightMm = String(rawH);
+            } else if (unit === 'cm') {
+                widthMm = String(rawW * 10);
+                heightMm = String(rawH * 10);
+            } else if (unit === 'm') {
+                widthMm = String(rawW * 1000);
+                heightMm = String(rawH * 1000);
+            } else {
+                // Respect invariant: do NOT silently guess mm vs cm; pass raw values so validation flags ambiguity if needed
+                widthMm = String(rawW);
+                heightMm = String(rawH);
+            }
+        }
+
+        const priceStr = priceMatch ? priceMatch[1].replace(',', '.') : '';
+
+        parsedLineRows.push({
+            fileRowNumber: i + 1,
+            cells: [productName, String(gsm), formatStr, widthMm, heightMm, priceStr]
+        });
+    }
+
+    return {
+        sheetName: 'PDF_Extracted',
+        headers: ['product_name', 'gsm', 'format', 'width_mm', 'height_mm', 'price'],
+        rows: parsedLineRows
+    };
+}
+
+/**
+ * Parse PDF buffer into structured sheets and rows using pdf-parse + deterministic table extraction,
+ * with optional AI structured extraction fallback when deterministic parsing finds 0 rows.
+ * All extracted rows still pass through deterministic normalizeRowData & human review staging.
+ */
+async function parsePdfBuffer(buffer, fileName = 'catalog.pdf') {
+    const pdfQuoteExtractionService = require('./pdfQuoteExtractionService');
+    const extraction = await pdfQuoteExtractionService.extractPdfQuote(buffer, fileName, 'application/pdf');
+
+    if (!extraction || extraction.status === 'OCR_REQUIRED') {
+        throw new Error('PDF_OCR_REQUIRED: Uploaded PDF contains no extractable text (scanned image PDF). Please upload a text-based PDF or CSV/XLSX/ODS file.');
+    }
+
+    const deterministicSheet = parsePdfTextToTable(extraction.combinedText);
+    if (deterministicSheet.rows.length > 0) {
+        return [deterministicSheet];
+    }
+
+    // Optional AI structured extraction fallback (only if deterministic table parser found 0 rows and Gemini is configured)
+    if (aiProviderAdapter && typeof aiProviderAdapter.isAvailable === 'function' && aiProviderAdapter.isAvailable()) {
+        try {
+            const aiResult = await aiProviderAdapter.generateStructuredCompletion({
+                systemInstruction: `You are a technical paper catalog parser. Extract paper rows from the provided PDF text into JSON.
+Return strictly: { "rows": [ { "product_name": string, "gsm": number, "width_mm": number | null, "height_mm": number | null, "format": string | null, "finish": string | null, "price": number | null } ] }.
+Do NOT invent dimensions or grammages that are not explicitly present in the text. Convert cm dimensions to mm ONLY when "cm" is explicitly stated.`,
+                userPrompt: `Extract all paper catalog items from this PDF text:\n"""\n${extraction.combinedText.slice(0, 30000)}\n"""`,
+                temperature: 0.1
+            });
+
+            const aiRows = Array.isArray(aiResult?.json?.rows) ? aiResult.json.rows : [];
+            const mappedRows = aiRows
+                .filter(r => r && r.product_name && Number(r.gsm) > 0)
+                .slice(0, MAX_TOTAL_ROWS)
+                .map((r, idx) => ({
+                    fileRowNumber: idx + 1,
+                    cells: [
+                        String(r.product_name).trim(),
+                        String(Math.round(Number(r.gsm))),
+                        r.format ? String(r.format).trim() : '',
+                        r.width_mm != null && Number.isFinite(Number(r.width_mm)) ? String(Number(r.width_mm)) : '',
+                        r.height_mm != null && Number.isFinite(Number(r.height_mm)) ? String(Number(r.height_mm)) : '',
+                        r.finish ? String(r.finish).trim() : '',
+                        r.price != null && Number.isFinite(Number(r.price)) ? String(Number(r.price)) : ''
+                    ]
+                }));
+
+            if (mappedRows.length > 0) {
+                return [{
+                    sheetName: 'PDF_AI_Extracted',
+                    headers: ['product_name', 'gsm', 'format', 'width_mm', 'height_mm', 'finish', 'price'],
+                    rows: mappedRows
+                }];
+            }
+        } catch (_aiErr) {
+            // Fall through to deterministic error below
+        }
+    }
+
+    throw new Error('PDF_NO_PAPER_ROWS_FOUND: Could not extract structured paper catalog rows from the uploaded PDF.');
+}
+
+/**
+ * Parse an uploaded paper database file (PDF, CSV, XLSX, ODS) into normalized
+ * printhouse onboarding material payloads.
+ */
+async function parseOnboardingPaperFile(buffer, fileName = 'papers.pdf') {
+    const format = detectFormat(buffer);
+    if (format === 'UNKNOWN') {
+        throw new Error('UNSUPPORTED_FORMAT: Supported formats are PDF, CSV, XLSX, and ODS.');
+    }
+
+    let sheets;
+    if (format === 'PDF') {
+        sheets = await parsePdfBuffer(buffer, fileName);
+    } else {
+        sheets = parseSpreadsheetBuffer(buffer, format).sheets;
+    }
+
+    const sheet = sheets[0] || { headers: [], rows: [] };
+    const headers = sheet.headers || [];
+    const upperHeaders = headers.map(h => String(h || '').trim().toUpperCase());
+
+    const findCol = (aliases, fallbackIdx) => {
+        for (const a of aliases) {
+            const idx = upperHeaders.indexOf(a);
+            if (idx >= 0) return idx;
+        }
+        return fallbackIdx;
+    };
+
+    const nameIdx = findCol(HEADER_CANONICAL_ALIASES.NAME, 0);
+    const gsmIdx = findCol(HEADER_CANONICAL_ALIASES.GRAMS, 1);
+    const formatIdx = findCol(HEADER_CANONICAL_ALIASES.FORMAT, 2);
+    const widthIdx = findCol(HEADER_CANONICAL_ALIASES.WIDTH, -1);
+    const heightIdx = findCol(HEADER_CANONICAL_ALIASES.HEIGHT, -1);
+    const priceIdx = findCol(HEADER_CANONICAL_ALIASES.PRICE, 3);
+
+    const materials = [];
+    for (const row of (sheet.rows || []).slice(0, 200)) {
+        const cells = row.cells || [];
+        const rawName = String(cells[nameIdx] || '').trim();
+        const rawGsm = String(cells[gsmIdx] || '').replace(/[^0-9.,]/g, '').replace(',', '.');
+        const gsmVal = Number(rawGsm);
+        if (!rawName || !Number.isFinite(gsmVal) || gsmVal <= 0) continue;
+
+        let sheetFormat = formatIdx >= 0 ? String(cells[formatIdx] || '').trim() : '';
+        if (!sheetFormat && widthIdx >= 0 && heightIdx >= 0 && cells[widthIdx] && cells[heightIdx]) {
+            sheetFormat = `${cells[widthIdx]}x${cells[heightIdx]}`;
+        }
+        if (!sheetFormat || sheetFormat.length < 3) {
+            sheetFormat = '70x100';
+        }
+
+        const priceStr = priceIdx >= 0 ? String(cells[priceIdx] || '').replace(/[^0-9.,]/g, '').replace(',', '.') : '';
+        const priceVal = priceStr ? Number(priceStr) : undefined;
+
+        const lowerName = rawName.toLowerCase();
+        const substrateClass = /(?:karton|board|cartulina|invercote|gc1|gc2)/.test(lowerName)
+            ? 'BOARD'
+            : /(?:bilderdruck|silk|matt|gloss|coated|estucado|magno|satin|g-print|kritots|krītots)/.test(lowerName)
+                ? 'COATED'
+                : 'UNCOATED';
+        const finishType = lowerName.includes('gloss') || lowerName.includes('glanz') || lowerName.includes('brillo')
+            ? 'GLOSS'
+            : lowerName.includes('silk') || lowerName.includes('satin')
+                ? 'SILK'
+                : lowerName.includes('matt') || lowerName.includes('mate') || lowerName.includes('bilderdruck')
+                    ? 'MATT'
+                    : 'UNCOATED';
+
+        const gsmRounded = Math.round(gsmVal);
+        const materialName = /\b\d{2,3}\s*g\b/i.test(rawName) ? rawName : `${rawName} ${gsmRounded}g`;
+
+        materials.push({
+            material_name: materialName,
+            material_type: 'PAPER',
+            substrate_class: substrateClass,
+            sheet_format: sheetFormat,
+            finish_type: finishType,
+            gsm: gsmRounded,
+            ...(priceVal && Number.isFinite(priceVal) && priceVal > 0 ? { cost_per_unit: priceVal } : {})
+        });
+    }
+
+    return {
+        format,
+        materials
+    };
 }
 
 /**
@@ -1248,11 +1575,13 @@ function normalizeRowData(rawCells, headers = [], fileRowNumber = 1) {
 async function processImportPreview({ buffer, fileName, tenantId, supplierId, createdBy, targetSheetName = null }) {
     const format = detectFormat(buffer);
     if (format === 'UNKNOWN') {
-        throw new Error('UNSUPPORTED_FORMAT: Could not detect valid ODS, XLSX, or CSV file.');
+        throw new Error('UNSUPPORTED_FORMAT: Could not detect valid ODS, XLSX, CSV, or PDF file.');
     }
 
     const fileSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
-    const parseResult = parseSpreadsheetBuffer(buffer, format, targetSheetName);
+    const parseResult = format === 'PDF'
+        ? { format: 'PDF', sheets: await parsePdfBuffer(buffer, fileName) }
+        : parseSpreadsheetBuffer(buffer, format, targetSheetName);
 
     const sheet = parseResult.sheets[0] || { sheetName: 'Sheet1', headers: [], rows: [] };
     const rawRows = sheet.rows;
@@ -2224,6 +2553,9 @@ module.exports = {
     parseOdsBuffer,
     parseCsvBuffer,
     parseXlsxBuffer,
+    parsePdfTextToTable,
+    parsePdfBuffer,
+    parseOnboardingPaperFile,
     parseSpreadsheetBuffer,
     normalizeRowData,
     processImportPreview,

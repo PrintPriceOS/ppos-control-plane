@@ -6,8 +6,13 @@
  */
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
 const materialService = require('../services/printhouseMaterialService');
+const paperImportService = require('../services/paperImportService');
 const { paperThicknessService } = require('../services/paperThicknessService');
+const onboardingFileUpload = multer({
+    limits: { fileSize: 10 * 1024 * 1024 } // 10 MB max
+});
 const capacityService = require('../services/printhouseCapacityService');
 const leadTimeService = require('../services/printhouseLeadTimeService');
 const readinessService = require('../services/printhouseReadinessService');
@@ -544,6 +549,41 @@ router.delete('/sites/:siteId', wrapHandler(async (req, res) => {
 }));
 
 // ──── 1. Materials REST Endpoints ─────────────────────────────────────
+router.post('/materials/parse-file', onboardingFileUpload.single('file'), wrapHandler(async (req, res) => {
+    if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+        return res.status(400).json({
+            ok: false,
+            error: 'MISSING_FILE',
+            message: 'A valid PDF, CSV, XLSX, or ODS file is required.'
+        });
+    }
+
+    try {
+        const result = await paperImportService.parseOnboardingPaperFile(req.file.buffer, req.file.originalname);
+        if (!result.materials || result.materials.length === 0) {
+            return res.status(422).json({
+                ok: false,
+                error: 'NO_VALID_PAPER_ROWS',
+                message: 'No valid paper rows could be extracted from the uploaded file.'
+            });
+        }
+        return res.json({
+            ok: true,
+            format: result.format,
+            count: result.materials.length,
+            materials: result.materials
+        });
+    } catch (err) {
+        const msg = err.message || 'Failed to parse paper database file.';
+        const statusCode = err.statusCode || (msg.startsWith('PDF_OCR_REQUIRED') || msg.startsWith('PDF_NO_PAPER_ROWS_FOUND') || msg.startsWith('UNSUPPORTED_FORMAT') ? 422 : 400);
+        return res.status(statusCode).json({
+            ok: false,
+            error: err.code || 'PAPER_FILE_PARSE_FAILED',
+            message: msg
+        });
+    }
+}));
+
 router.get('/sites/:siteId/materials', verifySiteAccess, wrapHandler(async (req, res) => {
     const materials = await materialService.listMaterials(req.user.tenantId, req.params.siteId);
     res.json({ ok: true, materials });

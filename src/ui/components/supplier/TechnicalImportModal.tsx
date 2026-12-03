@@ -276,7 +276,7 @@ export const TechnicalImportModal: React.FC<ImportModalProps> = ({
             isOpen={isOpen}
             onClose={onClose}
             title={t('supplier.hub.importerTitle')}
-            subtitle="ODS · XLSX · CSV RFC 4180"
+            subtitle="ODS · XLSX · CSV RFC 4180 · PDF"
             badge="Technical Importer"
             maxWidth="max-w-5xl"
             hasUnsavedChanges={hasUnsavedDecisions}
@@ -320,7 +320,7 @@ export const TechnicalImportModal: React.FC<ImportModalProps> = ({
                                 <input
                                     type="file"
                                     id="paper-catalog-file-upload"
-                                    accept=".ods,.xlsx,.csv"
+                                    accept=".ods,.xlsx,.csv,.pdf,application/pdf"
                                     onChange={handleFileChange}
                                     className="hidden"
                                 />

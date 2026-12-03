@@ -255,7 +255,7 @@ export const SupplierDashboardPage: React.FC = () => {
                         {t('supplier.dashboard.quickCatalogTitle') || 'Technical Catalog Management'}
                     </h2>
                     <p className="text-xs text-zinc-600 dark:text-zinc-400 leading-relaxed">
-                        {t('supplier.dashboard.quickCatalogDesc') || 'Import normalized paper data sheets (ODS, XLSX, CSV RFC 4180). Review ambiguous dimensions, resolve grammage conflicts, and confirm technical variants.'}
+                        {t('supplier.dashboard.quickCatalogDesc') || 'Import normalized paper data sheets (ODS, XLSX, CSV RFC 4180, PDF). Review ambiguous dimensions, resolve grammage conflicts, and confirm technical variants.'}
                     </p>
                     <div className="pt-2">
                         <button

@@ -17,6 +17,7 @@
 const quoteEvidenceService = require('./quoteEvidenceService');
 const quoteLanguageService = require('./quoteLanguageService');
 const printingTranslationService = require('./printingTranslationService');
+const { parseRunQuantity } = require('../../lib/quantityParser');
 const logger = require('./logger').child('quote-interpretation-service');
 
 /**
@@ -101,10 +102,10 @@ class QuoteDocumentInterpretationService {
         let currentVariantName = null;
         let globalAuflageQty = null;
 
-        // Check for global Auflage quantity (e.g., "Auflage 3000 pc" or "Auflage 1500 pc")
-        const globalAuflageMatch = text.match(/Auflage\s*[\t:]?\s*(\d+)\s*(?:pc|Stück|Ex|copies|uds|ejemplares)?/i);
+        // Check for global Auflage / run quantity (supports "10 000", "10.000", "10,000", "10k", "10 k", "3000")
+        const globalAuflageMatch = text.match(/(?:Auflage|Quantity|Print\s*run|Copies|Tirada|Cantidad)\s*[\t:]?\s*(\d{1,3}(?:[\s\u00A0.,']\d{3})+|\d+(?:[.,]\d+)?\s*[kK]\b|\d+)\s*(?:pc|pcs|Stück|Ex\.?|copies|books?|uds?\.?|ejemplares?|units?)?/i);
         if (globalAuflageMatch) {
-            globalAuflageQty = parseLocaleNumber(globalAuflageMatch[1]);
+            globalAuflageQty = parseRunQuantity(globalAuflageMatch[1]) || parseLocaleNumber(globalAuflageMatch[1]);
         }
 
         for (const pg of pages) {
@@ -125,12 +126,12 @@ class QuoteDocumentInterpretationService {
                 }
 
                 // Generic commercial line matcher:
-                // Matches lines with Qty + Mfg Price Euro + Transport Price Euro = Total Euro / Unit Price Euro
-                const lineOfferRegex = /^(?:(\d+)\s*(?:Stück|Ex|copies|pc|uds|ejemplares|units)\s*)?([A-Za-z0-9\s\-]+)?\b(\d+[\d.,]*)\s*(?:Euro|EUR|€)\s*\+\s*(\d+[\d.,]*)\s*(?:Euro|EUR|€)?\s*(?:\((.*?)\))?\s*=\s*(\d+[\d.,]*)\s*(?:Euro|EUR|€)?(?:\s*\/\s*(\d+[\d.,]*)\s*(?:Euro|EUR|€)?\s*(?:pro|per|\/)\s*(?:Stück|Ex|copy|pc|ud|ejemplar|unit)?)?/i;
+                // Matches lines with Qty (including "10 000", "10.000", "10k", "10 k") + Mfg Price Euro + Transport Price Euro = Total Euro / Unit Price Euro
+                const lineOfferRegex = /^(?:(\d{1,3}(?:[\s\u00A0.,']\d{3})+|\d+(?:[.,]\d+)?\s*[kK]\b|\d+)\s*(?:Stück|Ex\.?|copies|books?|pcs?|uds?\.?|ejemplares?|units?)\s*)?([A-Za-z0-9\s\-]+?)?\b(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)\s*\+\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:\((.*?)\))?\s*=\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?(?:\s*\/\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:pro|per|\/)\s*(?:Stück|Ex\.?|copy|book|pc|ud|ejemplar|unit)?)?/i;
 
                 const match = line.match(lineOfferRegex);
                 if (match) {
-                    const prefixQty = match[1] ? parseLocaleNumber(match[1]) : null;
+                    const prefixQty = match[1] ? (parseRunQuantity(match[1]) || parseLocaleNumber(match[1])) : null;
                     const prefixLabel = match[2] ? match[2].trim() : null;
                     const mfg = parseLocaleNumber(match[3]);
                     const transport = parseLocaleNumber(match[4]);

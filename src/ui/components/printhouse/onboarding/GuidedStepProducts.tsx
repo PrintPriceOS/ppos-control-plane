@@ -354,7 +354,7 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
                                 <input
                                     ref={paperCsvInputRef}
                                     type="file"
-                                    accept=".csv,.txt,text/csv"
+                                    accept=".csv,.txt,.pdf,.xlsx,.ods,text/csv,application/pdf"
                                     data-testid="products-paper-db-file-input"
                                     className="hidden"
                                     onChange={(e) => {

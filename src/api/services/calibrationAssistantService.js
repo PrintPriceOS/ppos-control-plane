@@ -20,6 +20,7 @@ const aiAdapter = require('./aiProviderAdapter');
 const calibrationSessionService = require('./calibrationSessionService');
 const decisionProvider = require('./decisionProvider/decisionProvider');
 const { isValidIso2Country } = require('../../lib/countryCatalog');
+const { parseRunQuantity, extractExplicitRunQuantityFromText } = require('../../lib/quantityParser');
 const logger = require('./logger').child('calibration-assistant');
 
 // ── Strict Allowlist: Physical Spec Fields (Canonical Phase 193B) ───────────
@@ -106,7 +107,11 @@ CRITICAL BOUNDARIES & INVARIANTS:
 4. If manager says "It costs 2450 €", extract 2450 as declared amount, but ask clarification questions about whether it includes VAT, transport, paper, binding, or finishing if not explicitly confirmed.
 5. All taxonomy and field names must strictly follow canonical values:
    - Physical spec fields:
-     * copies: number (e.g. 1000, 250)
+     * copies: positive integer (e.g. 1000, 10000, 250).
+       CRITICAL QUANTITY PARSING RULE: Always normalize space/dot/comma-grouped thousands and "k"/"K" shorthand into exact integers:
+       - "10 000", "10.000", "10,000", "10k", "10 k", "10K" => 10000
+       - "2 500", "2.5k", "2,5 k" => 2500
+       NEVER read "10 000" or "10 k" as 10.
      * book_width_mm: number in mm (e.g. 170, 210)
      * book_height_mm: number in mm (e.g. 240, 297)
      * interior_pages: number (e.g. 128, 200)
@@ -448,7 +453,7 @@ MANAGER MESSAGE:
         if (run.warnings_json) {
             try {
                 warnings = typeof run.warnings_json === 'string' ? JSON.parse(run.warnings_json) : run.warnings_json;
-            } catch (e) {}
+            } catch (e) { }
         }
 
         let identifiability = {};
@@ -457,7 +462,7 @@ MANAGER MESSAGE:
                 identifiability = typeof run.identifiability_report_json === 'string'
                     ? JSON.parse(run.identifiability_report_json)
                     : run.identifiability_report_json;
-            } catch (e) {}
+            } catch (e) { }
         }
 
         // Build descriptive summary without allowing AI to modify the run
@@ -674,7 +679,10 @@ Highlight whether the residual is acceptable (< 0.50 EUR) and remind them that c
                 }
 
                 // Type & Taxonomy Validation
-                if (key === 'copies' || key === 'interior_pages' || key === 'cover_pages') {
+                if (key === 'copies') {
+                    const num = parseRunQuantity(val);
+                    if (Number.isInteger(num) && num > 0) normalized.specPatch[key] = num;
+                } else if (key === 'interior_pages' || key === 'cover_pages') {
                     const num = parseInt(val, 10);
                     if (Number.isInteger(num) && num > 0) normalized.specPatch[key] = num;
                 } else if (key === 'book_width_mm' || key === 'book_height_mm' || key === 'paper_weight_interior' || key === 'paper_weight_cover' || key === 'paper_weight_endpapers') {
@@ -774,6 +782,23 @@ Highlight whether the residual is acceptable (< 0.50 EUR) and remind them that c
                     }
                 } else if (key === 'unsupported_features' && Array.isArray(val)) {
                     normalized.specPatch[key] = val.map(String);
+                }
+            }
+        }
+
+        // 1b. Deterministic safeguard for grouped thousands / "k" shorthand in manager message
+        // Protects against LLMs misreading "10 000 books" or "10 k books" as 10.
+        if (rawUserMessage && typeof rawUserMessage === 'string') {
+            const explicitQty = extractExplicitRunQuantityFromText(rawUserMessage);
+            if (explicitQty && explicitQty >= 1000) {
+                const currentCopies = normalized.specPatch.copies;
+                const looksLikeTruncatedThousands =
+                    currentCopies !== undefined &&
+                    currentCopies !== null &&
+                    (currentCopies * 1000 === explicitQty || Math.floor(explicitQty / 1000) === currentCopies);
+
+                if (currentCopies === undefined || currentCopies === null || looksLikeTruncatedThousands) {
+                    normalized.specPatch.copies = explicitQty;
                 }
             }
         }

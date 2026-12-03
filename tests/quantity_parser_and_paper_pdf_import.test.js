@@ -1,0 +1,211 @@
+// @vitest-environment node
+import { describe, it, expect } from 'vitest';
+
+const { parseRunQuantity, extractExplicitRunQuantityFromText } = require('../src/lib/quantityParser');
+const quoteDocumentInterpretationService = require('../src/api/services/quoteDocumentInterpretationService');
+const calibrationAssistantService = require('../src/api/services/calibrationAssistantService');
+const quoteEvidenceService = require('../src/api/services/quoteEvidenceService');
+const paperImportService = require('../src/api/services/paperImportService');
+
+/**
+ * Builds a minimal, spec-compliant PDF 1.4 buffer containing plain text lines
+ * so pdf-parse extracts the exact text end-to-end without mocks.
+ */
+function buildMinimalTextPdf(lines) {
+    const escaped = lines.map(l =>
+        l.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)')
+    );
+    const streamLines = ['BT', '/F1 11 Tf', '50 750 Td', '14 TL'];
+    escaped.forEach((line, idx) => {
+        if (idx === 0) streamLines.push(`(${line}) Tj`);
+        else streamLines.push(`T* (${line}) Tj`);
+    });
+    streamLines.push('ET');
+    const streamContent = streamLines.join('\n');
+
+    const objects = [
+        '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+        '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+        '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+        `4 0 obj\n<< /Length ${Buffer.byteLength(streamContent, 'utf8')} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
+        '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n'
+    ];
+
+    let pdf = '%PDF-1.4\n';
+    const offsets = [0];
+    for (const obj of objects) {
+        offsets.push(Buffer.byteLength(pdf, 'utf8'));
+        pdf += obj;
+    }
+    const xrefOffset = Buffer.byteLength(pdf, 'utf8');
+    pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+    for (let i = 1; i <= objects.length; i++) {
+        pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+    }
+    pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+    return Buffer.from(pdf, 'utf8');
+}
+
+describe('Book Calibration Quantity Parsing (10 000 / 10 k / 10k)', () => {
+    it('parses grouped thousands and k/K shorthand deterministically', () => {
+        expect(parseRunQuantity('10 000')).toBe(10000);
+        expect(parseRunQuantity('10\u00A0000')).toBe(10000);
+        expect(parseRunQuantity('10.000')).toBe(10000);
+        expect(parseRunQuantity('10,000')).toBe(10000);
+        expect(parseRunQuantity("10'000")).toBe(10000);
+        expect(parseRunQuantity('10k')).toBe(10000);
+        expect(parseRunQuantity('10 k')).toBe(10000);
+        expect(parseRunQuantity('10 K')).toBe(10000);
+        expect(parseRunQuantity('10 k books')).toBe(10000);
+        expect(parseRunQuantity('10 000 books')).toBe(10000);
+        expect(parseRunQuantity('2.5k')).toBe(2500);
+        expect(parseRunQuantity('2,5 k')).toBe(2500);
+        expect(parseRunQuantity(10000)).toBe(10000);
+        expect(parseRunQuantity('')).toBeNull();
+        expect(parseRunQuantity('abc')).toBeNull();
+    });
+
+    it('extracts explicit run quantities from natural language prompts', () => {
+        expect(extractExplicitRunQuantityFromText('Offer for 10 000 books, 170x240mm, 128p for 4800 EUR')).toBe(10000);
+        expect(extractExplicitRunQuantityFromText('Printing 10 k books hardcover 200 pages')).toBe(10000);
+        expect(extractExplicitRunQuantityFromText('Auflage: 10 000 Stück')).toBe(10000);
+        expect(extractExplicitRunQuantityFromText('Tirada 2,5 k ejemplares')).toBe(2500);
+    });
+
+    it('interprets PDF quote lines with "10 000" and "10 k" quantities', () => {
+        const resSpace = quoteDocumentInterpretationService.interpretDocument({
+            documentSha256: 'sha-space',
+            combinedText: 'Produkt: Test Book\n10 000 books 4500 Euro + 300 Euro = 4800 Euro',
+            pages: [{ pageNumber: 1, text: 'Produkt: Test Book\n10 000 books 4500 Euro + 300 Euro = 4800 Euro' }]
+        });
+        expect(resSpace.offers.length).toBe(1);
+        expect(resSpace.offers[0].quantity).toBe(10000);
+        expect(resSpace.offers[0].validationStatus).toBe('CONSISTENT');
+
+        const resK = quoteDocumentInterpretationService.interpretDocument({
+            documentSha256: 'sha-k',
+            combinedText: 'Produkt: Test Book\n10 k copies 4500 Euro + 300 Euro = 4800 Euro',
+            pages: [{ pageNumber: 1, text: 'Produkt: Test Book\n10 k copies 4500 Euro + 300 Euro = 4800 Euro' }]
+        });
+        expect(resK.offers.length).toBe(1);
+        expect(resK.offers[0].quantity).toBe(10000);
+        expect(resK.offers[0].validationStatus).toBe('CONSISTENT');
+
+        const resGlobal = quoteDocumentInterpretationService.interpretDocument({
+            documentSha256: 'sha-global',
+            combinedText: 'Produkt: Test Book\nAuflage: 10 000 pc\n4500 Euro + 300 Euro = 4800 Euro',
+            pages: [{ pageNumber: 1, text: 'Produkt: Test Book\nAuflage: 10 000 pc\n4500 Euro + 300 Euro = 4800 Euro' }]
+        });
+        expect(resGlobal.offers.length).toBe(1);
+        expect(resGlobal.offers[0].quantity).toBe(10000);
+    });
+
+    it('normalizes AI responses and corrects LLM misreads of "10 000" or "10 k" as 10', () => {
+        const parsedString = calibrationAssistantService._validateAndNormalizeAIResponse(
+            { intent: 'SPEC_EXTRACTION', specPatch: { copies: '10 000' } },
+            '10 000 books'
+        );
+        expect(parsedString.specPatch.copies).toBe(10000);
+
+        const parsedK = calibrationAssistantService._validateAndNormalizeAIResponse(
+            { intent: 'SPEC_EXTRACTION', specPatch: { copies: '10 k' } },
+            '10 k books'
+        );
+        expect(parsedK.specPatch.copies).toBe(10000);
+
+        // Defense-in-depth: LLM mistakenly returns copies: 10 for "10 000 books"
+        const misreadSpace = calibrationAssistantService._validateAndNormalizeAIResponse(
+            { intent: 'SPEC_EXTRACTION', specPatch: { copies: 10, interior_pages: 128 } },
+            'Uploading printer offer for 10 000 books, 170x240mm, 128 pages'
+        );
+        expect(misreadSpace.specPatch.copies).toBe(10000);
+
+        // Defense-in-depth: LLM mistakenly returns copies: 10 for "10 k books"
+        const misreadK = calibrationAssistantService._validateAndNormalizeAIResponse(
+            { intent: 'SPEC_EXTRACTION', specPatch: { copies: 10, interior_pages: 128 } },
+            'Uploading printer offer for 10 k books, 170x240mm, 128 pages'
+        );
+        expect(misreadK.specPatch.copies).toBe(10000);
+    });
+
+    it('validates offers with string "10 000" and "10 k" in quoteEvidenceService', () => {
+        const v1 = quoteEvidenceService.validateOffer({
+            quantity: '10 000',
+            manufacturingPrice: 4500,
+            transportPrice: 300,
+            quotedTotalPrice: 4800
+        });
+        expect(v1.quantity).toBe(10000);
+        expect(v1.validationStatus).toBe('CONSISTENT');
+
+        const v2 = quoteEvidenceService.validateOffer({
+            quantity: '10 k',
+            manufacturingPrice: 4500,
+            transportPrice: 300,
+            quotedTotalPrice: 4800
+        });
+        expect(v2.quantity).toBe(10000);
+        expect(v2.validationStatus).toBe('CONSISTENT');
+    });
+});
+
+describe('Paper Database PDF Upload (Supplier Technical Importer & Printhouse Onboarding)', () => {
+    it('detects PDF magic bytes in paperImportService.detectFormat', () => {
+        expect(paperImportService.detectFormat(Buffer.from('%PDF-1.4\n...'))).toBe('PDF');
+    });
+
+    it('parses tabular and line-based paper catalogs from PDF text', () => {
+        const tableRes = paperImportService.parsePdfTextToTable(
+            'product_name | gsm | width_mm | height_mm | price\n' +
+            'Munken Polar | 120 | 700 | 1000 | 1.45\n' +
+            'G-Print | 115 | 640 | 900 | 1.22'
+        );
+        expect(tableRes.rows.length).toBe(2);
+        expect(tableRes.headers).toContain('product_name');
+
+        const lineRes = paperImportService.parsePdfTextToTable(
+            'Paper Price List 2026\n' +
+            'G-Print Matt 115g 70x100 cm 1.25 EUR/kg\n' +
+            'Munken Lynx Rough 120 g/m2 640x900 mm 1.48 EUR/kg'
+        );
+        expect(lineRes.rows.length).toBe(2);
+        expect(lineRes.rows[0].cells[0]).toBe('G-Print Matt');
+        expect(lineRes.rows[0].cells[1]).toBe('115');
+        expect(lineRes.rows[0].cells[3]).toBe('700');
+        expect(lineRes.rows[0].cells[4]).toBe('1000');
+    });
+
+    it('processes a real PDF buffer end-to-end through processImportPreview and parseOnboardingPaperFile', async () => {
+        const pdfBuffer = buildMinimalTextPdf([
+            'G-Print Matt 115g 70x100 cm 1.25 EUR/kg',
+            'Munken Polar 120g 640x900 mm 1.45 EUR/kg',
+            'Invercote Creato 300g 72x102 cm 2.10 EUR/kg'
+        ]);
+
+        const preview = await paperImportService.processImportPreview({
+            buffer: pdfBuffer,
+            fileName: 'supplier_papers.pdf',
+            tenantId: 'tenant-test',
+            supplierId: 'sup-test',
+            createdBy: 'tester@printprice.pro'
+        });
+
+        expect(preview.format).toBe('PDF');
+        expect(preview.summary.totalRows).toBe(3);
+        expect(preview.rows[0].normalized.gsm).toBe(115);
+        expect(preview.rows[0].normalized.width_mm).toBe(700);
+        expect(preview.rows[0].normalized.height_mm).toBe(1000);
+
+        const onboardingRes = await paperImportService.parseOnboardingPaperFile(pdfBuffer, 'supplier_papers.pdf');
+        expect(onboardingRes.format).toBe('PDF');
+        expect(onboardingRes.materials.length).toBe(3);
+        expect(onboardingRes.materials[0]).toMatchObject({
+            material_type: 'PAPER',
+            substrate_class: 'COATED',
+            finish_type: 'MATT',
+            gsm: 115,
+            cost_per_unit: 1.25
+        });
+        expect(onboardingRes.materials[2].substrate_class).toBe('BOARD');
+    });
+});

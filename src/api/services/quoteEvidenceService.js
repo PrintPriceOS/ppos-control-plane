@@ -17,6 +17,7 @@
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const db = require('./mysqlClient');
+const { parseRunQuantity } = require('../../lib/quantityParser');
 const logger = require('./logger').child('quote-evidence-service');
 
 // ── Explicit Tolerance Constants (Phase 194A) ──────────────────────────────────
@@ -51,7 +52,8 @@ function validateOffer(offer) {
     }
 
     const errors = [];
-    const quantity = Number(offer.quantity);
+    const parsedQuantity = parseRunQuantity(offer.quantity);
+    const quantity = parsedQuantity !== null ? parsedQuantity : Number(offer.quantity);
     const manufacturingPrice = offer.manufacturingPrice !== undefined && offer.manufacturingPrice !== null
         ? Number(offer.manufacturingPrice) : null;
     const transportPrice = offer.transportPrice !== undefined && offer.transportPrice !== null
