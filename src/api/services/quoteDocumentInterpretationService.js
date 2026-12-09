@@ -127,7 +127,8 @@ class QuoteDocumentInterpretationService {
 
                 // Generic commercial line matcher:
                 // Matches lines with Qty (including "10 000", "10.000", "10k", "10 k") + Mfg Price Euro + Transport Price Euro = Total Euro / Unit Price Euro
-                const lineOfferRegex = /^(?:(\d{1,3}(?:[\s\u00A0.,']\d{3})+|\d+(?:[.,]\d+)?\s*[kK]\b|\d+)\s*(?:Stück|Ex\.?|copies|books?|pcs?|uds?\.?|ejemplares?|units?)\s*)?([A-Za-z0-9\s\-]+?)?\b(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)\s*\+\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:\((.*?)\))?\s*=\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?(?:\s*\/\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:pro|per|\/)\s*(?:Stück|Ex\.?|copy|book|pc|ud|ejemplar|unit)?)?/i;
+                // NOTE: Optional prefixLabel excludes digits so it never swallows leading digits of space-grouped prices like "14 674 Euro".
+                const lineOfferRegex = /^(?:(\d{1,3}(?:[\s\u00A0.,']\d{3})+|\d+(?:[.,]\d+)?\s*[kK]\b|\d+)\s*(?:Stück|Ex\.?|copies|books?|pcs?|uds?\.?|ejemplares?|units?)\s*)?([A-Za-zÄÖÜäöüß\-\s]+?)?\b(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)\s*\+\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:\((.*?)\))?\s*=\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?(?:\s*\/\s*(\d+(?:[\s\u00A0.,]\d+)*)\s*(?:Euro|EUR|€)?\s*(?:pro|per|\/)\s*(?:Stück|Ex\.?|copy|book|pc|ud|ejemplar|unit)?)?/i;
 
                 const match = line.match(lineOfferRegex);
                 if (match) {

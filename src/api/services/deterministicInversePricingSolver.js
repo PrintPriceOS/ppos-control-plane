@@ -368,7 +368,7 @@ class DeterministicInversePricingSolver {
             baseActive.uv_var = resolveActiveRate('uv_varnish', 'var', 0.0, false);
         }
 
-        // Endpaper active rates
+        // Endpaper active rates (governed industrial priors allow newly onboarded printhouses to calibrate Hardcover)
         if (p.endpapers && p.endpapers !== 'none') {
             const epPrint = (p.endpapersPrint && p.endpapersPrint !== 'none') ? String(p.endpapersPrint) : null;
             if (epPrint && epPrint !== '0/0') {
@@ -377,12 +377,12 @@ class DeterministicInversePricingSolver {
                 const revCols = hasSlash ? parseInt(epPrint.split('/')[1] || '0', 10) : 0;
 
                 if (frontCols >= 1 && frontCols <= 5) {
-                    baseActive[`endpaper_fixed_by_colours.${frontCols}`] = resolveActiveRate('endpaper_fixed_by_colours', frontCols, null, true);
-                    baseActive[`endpaper_var_per_1000_by_colours.${frontCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', frontCols, null, true);
+                    baseActive[`endpaper_fixed_by_colours.${frontCols}`] = resolveActiveRate('endpaper_fixed_by_colours', frontCols, 40.0, true);
+                    baseActive[`endpaper_var_per_1000_by_colours.${frontCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', frontCols, 25.0, true);
                 }
                 if (revCols >= 1 && revCols <= 5) {
-                    baseActive[`endpaper_fixed_by_colours.${revCols}`] = resolveActiveRate('endpaper_fixed_by_colours', revCols, null, true);
-                    baseActive[`endpaper_var_per_1000_by_colours.${revCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', revCols, null, true);
+                    baseActive[`endpaper_fixed_by_colours.${revCols}`] = resolveActiveRate('endpaper_fixed_by_colours', revCols, 40.0, true);
+                    baseActive[`endpaper_var_per_1000_by_colours.${revCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', revCols, 25.0, true);
                 }
             }
 
@@ -392,10 +392,10 @@ class DeterministicInversePricingSolver {
                 if (frontCols === 1) printMode = 'two';
                 else if ([2, 3, 4].includes(frontCols)) printMode = 'full';
 
-                baseActive.paper_endpapers_fixed_by_colours = resolveActiveRate('paper_endpapers_fixed_by_colours', printMode, null, true);
-                baseActive.paper_endpapers_var_per_1000_by_colours = resolveActiveRate('paper_endpapers_var_per_1000_by_colours', printMode, null, true);
+                baseActive.paper_endpapers_fixed_by_colours = resolveActiveRate('paper_endpapers_fixed_by_colours', printMode, 15.0, true);
+                baseActive.paper_endpapers_var_per_1000_by_colours = resolveActiveRate('paper_endpapers_var_per_1000_by_colours', printMode, 40.0, true);
                 if (p.paperTypeEndpaper) {
-                    baseActive.paper_price_endpaper_by_kilo = resolveActiveRate('paper_price_endpaper_by_kilo', p.paperTypeEndpaper, null, true);
+                    baseActive.paper_price_endpaper_by_kilo = resolveActiveRate('paper_price_endpaper_by_kilo', p.paperTypeEndpaper, 1.35, true);
                 }
             }
         }
@@ -785,6 +785,37 @@ class DeterministicInversePricingSolver {
             baseActive.lam_var_per_1000 = resolveActiveRate('lam_var_per_1000', p.laminationType, 25.0, true);
         }
 
+        if (p.endpapers && p.endpapers !== 'none') {
+            const epPrint = (p.endpapersPrint && p.endpapersPrint !== 'none') ? String(p.endpapersPrint) : null;
+            if (epPrint && epPrint !== '0/0') {
+                const hasSlash = epPrint.includes('/');
+                const frontCols = hasSlash ? parseInt(epPrint.split('/')[0] || '0', 10) : 0;
+                const revCols = hasSlash ? parseInt(epPrint.split('/')[1] || '0', 10) : 0;
+
+                if (frontCols >= 1 && frontCols <= 5) {
+                    baseActive[`endpaper_fixed_by_colours.${frontCols}`] = resolveActiveRate('endpaper_fixed_by_colours', frontCols, 40.0, true);
+                    baseActive[`endpaper_var_per_1000_by_colours.${frontCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', frontCols, 25.0, true);
+                }
+                if (revCols >= 1 && revCols <= 5) {
+                    baseActive[`endpaper_fixed_by_colours.${revCols}`] = resolveActiveRate('endpaper_fixed_by_colours', revCols, 40.0, true);
+                    baseActive[`endpaper_var_per_1000_by_colours.${revCols}`] = resolveActiveRate('endpaper_var_per_1000_by_colours', revCols, 25.0, true);
+                }
+            }
+
+            if (epPrint) {
+                const frontCols = epPrint.includes('/') ? parseInt(epPrint.split('/')[0] || '0', 10) : 0;
+                let printMode = 'one';
+                if (frontCols === 1) printMode = 'two';
+                else if ([2, 3, 4].includes(frontCols)) printMode = 'full';
+
+                baseActive.paper_endpapers_fixed_by_colours = resolveActiveRate('paper_endpapers_fixed_by_colours', printMode, 15.0, true);
+                baseActive.paper_endpapers_var_per_1000_by_colours = resolveActiveRate('paper_endpapers_var_per_1000_by_colours', printMode, 40.0, true);
+                if (p.paperTypeEndpaper) {
+                    baseActive.paper_price_endpaper_by_kilo = resolveActiveRate('paper_price_endpaper_by_kilo', p.paperTypeEndpaper, 1.35, true);
+                }
+            }
+        }
+
         const activeRateKeyToPath = {
             [intFixedKey]: `${intFixedKey}.${sigKey}`,
             [intVarKey]: `${intVarKey}.${sigKey}`,
@@ -802,6 +833,36 @@ class DeterministicInversePricingSolver {
         if (p.laminationType) {
             activeRateKeyToPath.lam_fixed = `lam_fixed.${p.laminationType}`;
             activeRateKeyToPath.lam_var_per_1000 = `lam_var_per_1000.${p.laminationType}`;
+        }
+        if (p.endpapers && p.endpapers !== 'none') {
+            const epPrint = (p.endpapersPrint && p.endpapersPrint !== 'none') ? String(p.endpapersPrint) : null;
+            if (epPrint && epPrint !== '0/0') {
+                const hasSlash = epPrint.includes('/');
+                const frontCols = hasSlash ? parseInt(epPrint.split('/')[0] || '0', 10) : 0;
+                const revCols = hasSlash ? parseInt(epPrint.split('/')[1] || '0', 10) : 0;
+
+                if (frontCols >= 1 && frontCols <= 5) {
+                    activeRateKeyToPath[`endpaper_fixed_by_colours.${frontCols}`] = `endpaper_fixed_by_colours.${frontCols}`;
+                    activeRateKeyToPath[`endpaper_var_per_1000_by_colours.${frontCols}`] = `endpaper_var_per_1000_by_colours.${frontCols}`;
+                }
+                if (revCols >= 1 && revCols <= 5) {
+                    activeRateKeyToPath[`endpaper_fixed_by_colours.${revCols}`] = `endpaper_fixed_by_colours.${revCols}`;
+                    activeRateKeyToPath[`endpaper_var_per_1000_by_colours.${revCols}`] = `endpaper_var_per_1000_by_colours.${revCols}`;
+                }
+            }
+
+            if (epPrint) {
+                const frontCols = epPrint.includes('/') ? parseInt(epPrint.split('/')[0] || '0', 10) : 0;
+                let printMode = 'one';
+                if (frontCols === 1) printMode = 'two';
+                else if ([2, 3, 4].includes(frontCols)) printMode = 'full';
+
+                activeRateKeyToPath.paper_endpapers_fixed_by_colours = `paper_endpapers_fixed_by_colours.${printMode}`;
+                activeRateKeyToPath.paper_endpapers_var_per_1000_by_colours = `paper_endpapers_var_per_1000_by_colours.${printMode}`;
+                if (p.paperTypeEndpaper) {
+                    activeRateKeyToPath.paper_price_endpaper_by_kilo = `paper_price_endpaper_by_kilo.${p.paperTypeEndpaper}`;
+                }
+            }
         }
 
         const isLockedActiveKey = key => lockedRatePaths.includes(activeRateKeyToPath[key]);

@@ -250,12 +250,12 @@ class CalibrationReachabilityService {
                         const revCols = hasSlash ? parseInt(epPrint.split('/')[1] || '0', 10) : 0;
 
                         if (frontCols >= 1 && frontCols <= 5) {
-                            baseActive[`endpaper_fixed_by_colours.${frontCols}`] = checkAndResolveRate('endpaper_fixed_by_colours', frontCols, null, true);
-                            baseActive[`endpaper_var_per_1000_by_colours.${frontCols}`] = checkAndResolveRate('endpaper_var_per_1000_by_colours', frontCols, null, true);
+                            baseActive[`endpaper_fixed_by_colours.${frontCols}`] = checkAndResolveRate('endpaper_fixed_by_colours', frontCols, 40.0, true);
+                            baseActive[`endpaper_var_per_1000_by_colours.${frontCols}`] = checkAndResolveRate('endpaper_var_per_1000_by_colours', frontCols, 25.0, true);
                         }
                         if (revCols >= 1 && revCols <= 5) {
-                            baseActive[`endpaper_fixed_by_colours.${revCols}`] = checkAndResolveRate('endpaper_fixed_by_colours', revCols, null, true);
-                            baseActive[`endpaper_var_per_1000_by_colours.${revCols}`] = checkAndResolveRate('endpaper_var_per_1000_by_colours', revCols, null, true);
+                            baseActive[`endpaper_fixed_by_colours.${revCols}`] = checkAndResolveRate('endpaper_fixed_by_colours', revCols, 40.0, true);
+                            baseActive[`endpaper_var_per_1000_by_colours.${revCols}`] = checkAndResolveRate('endpaper_var_per_1000_by_colours', revCols, 25.0, true);
                         }
                     }
 
@@ -265,10 +265,10 @@ class CalibrationReachabilityService {
                         if (frontCols === 1) printMode = 'two';
                         else if ([2, 3, 4].includes(frontCols)) printMode = 'full';
 
-                        baseActive.paper_endpapers_fixed_by_colours = checkAndResolveRate('paper_endpapers_fixed_by_colours', printMode, null, true);
-                        baseActive.paper_endpapers_var_per_1000_by_colours = checkAndResolveRate('paper_endpapers_var_per_1000_by_colours', printMode, null, true);
+                        baseActive.paper_endpapers_fixed_by_colours = checkAndResolveRate('paper_endpapers_fixed_by_colours', printMode, 15.0, true);
+                        baseActive.paper_endpapers_var_per_1000_by_colours = checkAndResolveRate('paper_endpapers_var_per_1000_by_colours', printMode, 40.0, true);
                         if (p.paperTypeEndpaper) {
-                            baseActive.paper_price_endpaper_by_kilo = checkAndResolveRate('paper_price_endpaper_by_kilo', p.paperTypeEndpaper, null, true);
+                            baseActive.paper_price_endpaper_by_kilo = checkAndResolveRate('paper_price_endpaper_by_kilo', p.paperTypeEndpaper, 1.35, true);
                         }
                     }
                 }

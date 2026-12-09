@@ -6,6 +6,8 @@ const quoteDocumentInterpretationService = require('../src/api/services/quoteDoc
 const calibrationAssistantService = require('../src/api/services/calibrationAssistantService');
 const quoteEvidenceService = require('../src/api/services/quoteEvidenceService');
 const paperImportService = require('../src/api/services/paperImportService');
+const solver = require('../src/api/services/deterministicInversePricingSolver');
+const reachability = require('../src/api/services/calibrationReachabilityService');
 
 /**
  * Builds a minimal, spec-compliant PDF 1.4 buffer containing plain text lines
@@ -207,5 +209,74 @@ describe('Paper Database PDF Upload (Supplier Technical Importer & Printhouse On
             cost_per_unit: 1.25
         });
         expect(onboardingRes.materials[2].substrate_class).toBe('BOARD');
+    });
+});
+
+describe('Shareholder Regression: Space-Grouped Prices & Hardcover Endpaper Priors', () => {
+    it('parses space-grouped manufacturing prices like "14 674 Euro" and "16 460 Euro" accurately', () => {
+        const res = quoteDocumentInterpretationService.interpretDocument({
+            documentSha256: 'sha-space-prices',
+            combinedText: [
+                'Produkt: Boyens Lernbuchformate',
+                '10 000 Stück 14 674 Euro + 735 Euro (Transport) = 15 409 Euro / 1,54 Euro pro Stück',
+                '10 000 Stück 16 460 Euro + 1045 Euro (Transport) = 17 505 Euro / 1,75 Euro pro Stück'
+            ].join('\n'),
+            pages: [{
+                pageNumber: 1,
+                text: [
+                    'Produkt: Boyens Lernbuchformate',
+                    '10 000 Stück 14 674 Euro + 735 Euro (Transport) = 15 409 Euro / 1,54 Euro pro Stück',
+                    '10 000 Stück 16 460 Euro + 1045 Euro (Transport) = 17 505 Euro / 1,75 Euro pro Stück'
+                ].join('\n')
+            }]
+        });
+
+        expect(res.offers.length).toBe(2);
+        expect(res.offers[0].quantity).toBe(10000);
+        expect(res.offers[0].manufacturingPrice).toBe(14674);
+        expect(res.offers[0].quotedTotalPrice).toBe(15409);
+        expect(res.offers[0].validationStatus).toBe('CONSISTENT');
+
+        expect(res.offers[1].quantity).toBe(10000);
+        expect(res.offers[1].manufacturingPrice).toBe(16460);
+        expect(res.offers[1].quotedTotalPrice).toBe(17505);
+        expect(res.offers[1].validationStatus).toBe('CONSISTENT');
+    });
+
+    it('calibrates Hardcover with endpapers on a brand-new printhouse without MISSING_ACTIVE_RATE_NO_SAFE_PRIOR', () => {
+        const bookSpec = {
+            copies: 500,
+            book_width_mm: 210,
+            book_height_mm: 297,
+            interior_pages: 96,
+            interior_print: '1/1',
+            cover_print: '4/0',
+            paper_type_interior: 'mc',
+            paper_weight_interior: 130,
+            paper_type_cover: 'mc',
+            paper_weight_cover: 115,
+            binding_method: 'hardcover',
+            block_binding_method: 'thread sewn',
+            lamination: 'gloss',
+            endpapers: '0/0',
+            paper_type_endpapers: 'offset',
+            paper_weight_endpapers: 140,
+            delivery_country: 'DE'
+        };
+
+        const reach = reachability.analyzeReachability({
+            bookSpec,
+            currentRatesSnapshot: {},
+            targetManufacturingPrice: 1584
+        });
+        expect(reach.blockingCode).toBeUndefined();
+
+        const solveRes = solver.solve({
+            bookSpec,
+            currentRatesSnapshot: {},
+            targetManufacturingPrice: 1584
+        });
+        expect(solveRes.status).toBe('SUCCEEDED');
+        expect(Math.abs(solveRes.enginePriceAfter - 1584)).toBeLessThan(0.5);
     });
 });
