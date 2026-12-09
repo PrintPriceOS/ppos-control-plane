@@ -1632,6 +1632,8 @@ export const de = {
   'accept.subtitle': 'Auditierte Tarifannahme für den Fertigungsknoten.',
   'accept.statusAccepted': 'Tarife angenommen & versioniert',
   'accept.statusPending': 'Annahme ausstehend',
+  'wizard.assistantGuideTitle': 'Industrieller Kalibrierungsassistent',
+  'wizard.assistantGuideDesc': 'Folgen Sie den 5 Schritten, um Ihre Produktfamilien und Tarife mit voller Produktionssicherheit zu kalibrieren.',
   'accept.patchTitle': 'Vom Solver vorgeschlagene Tarifanpassungen',
   'accept.noPatch': 'Die inverse Berechnung bestätigt aktuelle Tarife mit minimaler Restabweichung.',
   'accept.governanceNoticeTitle': 'Betriebliche Garantien & Veröffentlichungsgrenzen',

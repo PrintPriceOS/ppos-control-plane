@@ -1632,6 +1632,8 @@ export const en = {
   'accept.subtitle': 'Audited rate approval for the manufacturing plant node.',
   'accept.statusAccepted': 'Rates Accepted & Versioned',
   'accept.statusPending': 'Pending Acceptance',
+  'wizard.assistantGuideTitle': 'Industrial Calibration Assistant',
+  'wizard.assistantGuideDesc': 'Follow the 5 steps to calibrate your plant product families and rates with full production safeguards.',
   'accept.patchTitle': 'Proposed Rate Modifications by Solver',
   'accept.noPatch': 'Inverse calculation maintains current calibrated rates with minimal residual deviation.',
   'accept.governanceNoticeTitle': 'Operating Safeguards & Publication Boundaries',

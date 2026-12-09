@@ -1632,6 +1632,8 @@ export const es = {
   'accept.subtitle': 'Aprobación auditada de tasas para el nodo de fabricación.',
   'accept.statusAccepted': 'Tarifas Aceptadas y Versionadas',
   'accept.statusPending': 'Pendiente de Aceptación',
+  'wizard.assistantGuideTitle': 'Asistente de Calibración Industrial',
+  'wizard.assistantGuideDesc': 'Sigue los 5 pasos para calibrar las familias y tarifas de tu taller con garantías de producción.',
   'accept.patchTitle': 'Modificaciones de Tarifas Propuestas por el Solver',
   'accept.noPatch': 'El cálculo inverso mantiene las tasas actuales calibradas con mínima variación residual.',
   'accept.governanceNoticeTitle': 'Garantías Operativas y Límites de Publicación',

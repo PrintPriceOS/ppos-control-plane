@@ -11,9 +11,9 @@
  */
 import React, { useState } from 'react';
 import { useLocale } from '../../../i18n';
-import { 
-    ShieldCheck, CheckCircle2, AlertTriangle, ArrowLeft, 
-    FileText, Lock, Globe, History 
+import {
+    ShieldCheck, CheckCircle2, AlertTriangle, ArrowLeft,
+    FileText, Lock, Globe, History
 } from 'lucide-react';
 
 interface GovernedAcceptanceViewProps {
@@ -50,21 +50,89 @@ const PARAM_METADATA: Record<string, { labelKey: string; unitKey: string; fallba
     paper_waste_factor: { labelKey: 'accept.param.paper_waste_factor', unitKey: '', fallbackLabel: 'Factor de merma técnica de papel', fallbackUnit: '%', currentValue: 4.5 }
 };
 
-const getParamInfo = (key: string, val: any, t?: (k: string) => string): ParameterDisplayInfo => {
-    const meta = PARAM_METADATA[key];
+interface FlattenedPatchEntry {
+    pathKey: string;
+    parentKey: string;
+    subKey: string | null;
+    value: any;
+}
+
+const flattenProposedPatch = (patch: Record<string, any> | undefined | null): FlattenedPatchEntry[] => {
+    if (!patch || typeof patch !== 'object') return [];
+    const entries: FlattenedPatchEntry[] = [];
+    for (const [key, val] of Object.entries(patch)) {
+        if (val !== null && typeof val === 'object' && !Array.isArray(val)) {
+            for (const [subKey, subVal] of Object.entries(val)) {
+                if (subVal !== null && typeof subVal === 'object' && !Array.isArray(subVal)) {
+                    for (const [leafKey, leafVal] of Object.entries(subVal)) {
+                        entries.push({
+                            pathKey: `${key}.${subKey}.${leafKey}`,
+                            parentKey: key,
+                            subKey: `${subKey} · ${leafKey}`,
+                            value: leafVal
+                        });
+                    }
+                } else {
+                    entries.push({
+                        pathKey: `${key}.${subKey}`,
+                        parentKey: key,
+                        subKey,
+                        value: subVal
+                    });
+                }
+            }
+        } else {
+            entries.push({
+                pathKey: key,
+                parentKey: key,
+                subKey: null,
+                value: val
+            });
+        }
+    }
+    return entries;
+};
+
+const inferUnitForKey = (parentKey: string, val: any, t?: (k: string) => string): string => {
+    const k = parentKey.toLowerCase();
+    if (k.includes('by_kilo') || k.includes('per_kg')) return '€/kg';
+    if (k.includes('per_1000') || k.endsWith('_var')) return '€/1000';
+    if (k.includes('fixed')) return '€';
+    return typeof val === 'number' && val < 5 ? ((t && t('accept.unit.perCopy')) || '€/ud') : '€';
+};
+
+const getParamInfo = (
+    entry: FlattenedPatchEntry,
+    activeRun?: any,
+    t?: (k: string) => string
+): ParameterDisplayInfo => {
+    const { parentKey, subKey, value: val } = entry;
+    const meta = PARAM_METADATA[parentKey];
     if (meta) {
         return {
-            label: (t && t(meta.labelKey)) || meta.fallbackLabel,
+            label: ((t && t(meta.labelKey)) || meta.fallbackLabel) + (subKey ? ` (${subKey})` : ''),
             unit: (meta.unitKey && t && t(meta.unitKey)) || meta.fallbackUnit,
             currentValue: meta.currentValue
         };
     }
-    // Clean human fallback for unmapped keys
-    const words = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+
+    // Look up actual current rate from server snapshot if available (never fabricate)
+    const snapshot = activeRun?.currentRatesSnapshot || activeRun?.baselineRates || null;
+    let currentValue: number | string = '—';
+    if (snapshot && typeof snapshot === 'object') {
+        const rawCur = subKey && snapshot[parentKey] && typeof snapshot[parentKey] === 'object'
+            ? snapshot[parentKey][subKey]
+            : snapshot[parentKey];
+        if (typeof rawCur === 'number' && Number.isFinite(rawCur)) {
+            currentValue = rawCur;
+        }
+    }
+
+    const words = parentKey.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
     return {
-        label: words,
-        unit: typeof val === 'number' && val < 5 ? ((t && t('accept.unit.perCopy')) || '€/ud') : '€',
-        currentValue: typeof val === 'number' ? (val * 0.95).toFixed(4) : '—'
+        label: subKey ? `${words} (${subKey})` : words,
+        unit: inferUnitForKey(parentKey, val, t),
+        currentValue
     };
 };
 
@@ -91,17 +159,17 @@ export const GovernedAcceptanceView: React.FC<GovernedAcceptanceViewProps> = ({
         if (isSubmitting || accepting) return; // Prevent double-click
         setIsSubmitting(true);
         try {
-            const acceptFn = onAcceptProposal || onAccept || (() => {});
+            const acceptFn = onAcceptProposal || onAccept || (() => { });
             await acceptFn();
         } finally {
             setIsSubmitting(false);
         }
     };
 
-    const handleBack = onBackToCompare || onBack || (() => {});
-    const patchEntries = Object.entries(proposedPatch || {});
+    const handleBack = onBackToCompare || onBack || (() => { });
+    const patchEntries = flattenProposedPatch(proposedPatch);
 
-    const hasInvalidPatchValues = patchEntries.some(([_, val]) => {
+    const hasInvalidPatchValues = patchEntries.some(({ value: val }) => {
         if (typeof val === 'number') {
             return !Number.isFinite(val) || Number.isNaN(val) || val < 0;
         }
@@ -111,7 +179,7 @@ export const GovernedAcceptanceView: React.FC<GovernedAcceptanceViewProps> = ({
     const isAcceptActionAllowed = canAccept && !hasInvalidPatchValues && !isAccepted;
 
     return (
-        <div 
+        <div
             data-testid="governed-acceptance-view"
             data-session-id={sessionId || undefined}
             data-run-id={activeRun?.id || undefined}
@@ -164,17 +232,22 @@ export const GovernedAcceptanceView: React.FC<GovernedAcceptanceViewProps> = ({
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
-                                    {patchEntries.map(([key, val]) => {
-                                        const info = getParamInfo(key, val, t);
+                                    {patchEntries.map((entry) => {
+                                        const val = entry.value;
+                                        const info = getParamInfo(entry, activeRun, t);
                                         const formattedCurrent = typeof info.currentValue === 'number'
                                             ? `${info.currentValue.toFixed(info.currentValue < 1 ? 4 : 2)} ${info.unit}`
-                                            : `${info.currentValue} ${info.unit}`;
+                                            : info.currentValue === '—'
+                                                ? '—'
+                                                : `${info.currentValue} ${info.unit}`;
                                         const formattedProposed = typeof val === 'number'
                                             ? `${val.toFixed(val < 1 ? 4 : 2)} ${info.unit}`
-                                            : `${val} ${info.unit}`;
+                                            : val !== null && typeof val === 'object'
+                                                ? JSON.stringify(val)
+                                                : `${val ?? '—'} ${info.unit}`;
 
                                         return (
-                                            <tr key={key} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors">
+                                            <tr key={entry.pathKey} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors">
                                                 <td className="p-3">
                                                     <div className="font-semibold text-zinc-900 dark:text-white">
                                                         {info.label}
@@ -282,11 +355,10 @@ export const GovernedAcceptanceView: React.FC<GovernedAcceptanceViewProps> = ({
                         data-testid="open-accept-modal-btn"
                         onClick={() => setShowConfirmDialog(true)}
                         disabled={!isAcceptActionAllowed || accepting || isSubmitting}
-                        className={`px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                            isAcceptActionAllowed && !accepting && !isSubmitting
+                        className={`px-5 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${isAcceptActionAllowed && !accepting && !isSubmitting
                                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
                                 : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-400 cursor-not-allowed'
-                        }`}
+                            }`}
                     >
                         <ShieldCheck size={14} />
                         <span>{accepting || isSubmitting ? (t('accept.accepting') || 'Registrando revisión...') : (t('accept.acceptRateProposal') || 'Aceptar y Registrar Propuesta de Tarifas')}</span>
@@ -313,9 +385,9 @@ export const GovernedAcceptanceView: React.FC<GovernedAcceptanceViewProps> = ({
 
             {/* Confirmation Modal */}
             {showConfirmDialog && (
-                <div 
-                    role="dialog" 
-                    aria-modal="true" 
+                <div
+                    role="dialog"
+                    aria-modal="true"
                     data-testid="confirm-acceptance-modal-overlay"
                     className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
                 >
