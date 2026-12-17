@@ -1,0 +1,290 @@
+/**
+ * src/api/services/logistics/freightMatrixFileParser.js
+ *
+ * Parses uploaded printhouse individual logistic cost files (CSV, XLSX, ODS, PDF)
+ * into canonical freight_rate_matrices payloads compatible with
+ * logisticsDatabaseService.upsertPrinthouseFreightMatrices().
+ *
+ * Reuses paperImportService (CSV/XLSX/ODS) and pdfQuoteExtractionService (PDF).
+ */
+
+const paperImportService = require('../paperImportService');
+
+const ISO2_COUNTRIES = new Set([
+    'DE', 'AT', 'CH', 'FR', 'ES', 'IT', 'NL', 'BE', 'LU', 'PL', 'CZ', 'DK', 'SE', 'NO', 'FI',
+    'GB', 'UK', 'IE', 'PT', 'HU', 'SK', 'SI', 'HR', 'RO', 'BG', 'GR', 'EE', 'LV', 'LT', 'EU'
+]);
+
+const COUNTRY_NAME_TO_ISO2 = {
+    germany: 'DE', deutschland: 'DE', alemania: 'DE',
+    austria: 'AT', oesterreich: 'AT', österreich: 'AT',
+    switzerland: 'CH', schweiz: 'CH', suiza: 'CH',
+    france: 'FR', frankreich: 'FR', francia: 'FR',
+    spain: 'ES', spanien: 'ES', españa: 'ES', espana: 'ES',
+    italy: 'IT', italien: 'IT', italia: 'IT',
+    netherlands: 'NL', niederlande: 'NL', holland: 'NL',
+    belgium: 'BE', belgien: 'BE', bélgica: 'BE',
+    poland: 'PL', polen: 'PL', polonia: 'PL',
+    denmark: 'DK', dänemark: 'DK',
+    sweden: 'SE', schweden: 'SE',
+    norway: 'NO', norwegen: 'NO',
+    finland: 'FI', finnland: 'FI',
+    latvia: 'LV', lettland: 'LV',
+    lithuania: 'LT', litauen: 'LT',
+    estonia: 'EE', estland: 'EE',
+    portugal: 'PT',
+    czech: 'CZ', tschechien: 'CZ',
+    uk: 'GB', 'united kingdom': 'GB', großbritannien: 'GB'
+};
+
+function normalizeCountryCode(raw) {
+    if (!raw) return null;
+    const cleaned = String(raw).trim();
+    const upper = cleaned.toUpperCase();
+    if (ISO2_COUNTRIES.has(upper)) return upper === 'UK' ? 'GB' : upper;
+    const lower = cleaned.toLowerCase();
+    for (const [name, code] of Object.entries(COUNTRY_NAME_TO_ISO2)) {
+        if (lower === name || lower.includes(name)) return code;
+    }
+    return null;
+}
+
+function parseNumeric(val) {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+    if (!val || typeof val !== 'string') return null;
+    let s = val.replace(/[\u00A0\s€$£]|eur|usd|gbp|%/gi, '').trim();
+    if (!s) return null;
+    if (s.includes(',') && s.includes('.')) {
+        s = s.replace(/\./g, '').replace(',', '.');
+    } else if (s.includes(',')) {
+        s = s.replace(',', '.');
+    }
+    const num = Number(s);
+    return Number.isFinite(num) ? num : null;
+}
+
+function parsePalletRange(rawMin, rawMax) {
+    if (rawMin !== undefined && rawMin !== null && String(rawMin).trim() !== '') {
+        const s = String(rawMin).trim();
+        const rangeMatch = s.match(/^(\d+)\s*[-–]\s*(\d+)/);
+        if (rangeMatch) {
+            return { minPallets: parseInt(rangeMatch[1], 10), maxPallets: parseInt(rangeMatch[2], 10) };
+        }
+        const plusMatch = s.match(/^(\d+)\s*\+/);
+        if (plusMatch) {
+            return { minPallets: parseInt(plusMatch[1], 10), maxPallets: 33 };
+        }
+        const nMin = parseInt(s.replace(/[^\d]/g, ''), 10);
+        const nMax = rawMax !== undefined && rawMax !== null && String(rawMax).trim() !== ''
+            ? parseInt(String(rawMax).replace(/[^\d]/g, ''), 10)
+            : nMin;
+        if (Number.isInteger(nMin) && nMin >= 1) {
+            return { minPallets: nMin, maxPallets: Number.isInteger(nMax) && nMax >= nMin ? nMax : nMin };
+        }
+    }
+    return { minPallets: 1, maxPallets: 33 };
+}
+
+/**
+ * Extracts raw rows { headers, rows } from PDF text for freight tables.
+ */
+function parseFreightPdfText(combinedText) {
+    const lines = String(combinedText || '')
+        .split(/\r?\n/)
+        .map(l => l.replace(/\u00A0/g, ' ').trim())
+        .filter(Boolean);
+
+    if (lines.length === 0) return { headers: [], rows: [] };
+
+    // Strategy A: Delimited table with header
+    const headerPattern = /\b(country|land|pais|país|destination|ziel|zone|plz|postal|carrier|spedition|transporte|pallet|palette|palet|rate|price|preis|precio|eur|cost|tarif|transit|fuel)\b/gi;
+    const separators = [
+        { test: l => l.includes('\t'), split: /\t+/ },
+        { test: l => l.includes('|'), split: /\s*\|\s*/ },
+        { test: l => (l.match(/;/g) || []).length >= 2, split: /\s*;\s*/ },
+        { test: l => (l.match(/,/g) || []).length >= 2, split: /\s*,\s*/ },
+        { test: l => /\s{2,}/.test(l), split: /\s{2,}/ }
+    ];
+
+    for (let i = 0; i < Math.min(lines.length, 25); i++) {
+        const matches = lines[i].match(headerPattern) || [];
+        const unique = new Set(matches.map(m => m.toLowerCase()));
+        if (unique.size >= 2) {
+            for (const sep of separators) {
+                if (sep.test(lines[i])) {
+                    const headers = lines[i].split(sep.split).map(c => c.trim()).filter(Boolean);
+                    if (headers.length >= 2) {
+                        const rows = [];
+                        for (let j = i + 1; j < lines.length && rows.length < 500; j++) {
+                            const cells = lines[j].split(sep.split).map(c => c.trim());
+                            if (cells.length >= 2 && cells.some(Boolean)) {
+                                rows.push({ cells });
+                            }
+                        }
+                        if (rows.length > 0) return { headers, rows };
+                    }
+                }
+            }
+        }
+    }
+
+    // Strategy B: Free-form line matcher (e.g. "DE 0-9 DACHSER 1-2 pallets 85.00 EUR", "Germany 1 pallet 95 EUR")
+    const rows = [];
+    const priceRegex = /\b(\d+(?:[.,]\d{1,2})?)\s*(?:€|eur)\b/i;
+    const rangeRegex = /\b(\d+\s*[-–]\s*\d+|\d+\+?)\s*(?:pallets?|paletten?|palets?|epal|plt)\b/i;
+    const carrierRegex = /\b(dachser|schenker|db\s*schenker|raben|dhl|kuehne|kühne|nagel|dsv|geodis|dpd|ups|fedex|tnt|hellmann|custom)\b/i;
+
+    for (const line of lines) {
+        const priceMatch = line.match(priceRegex);
+        if (!priceMatch) continue;
+
+        // Detect destination country
+        let country = null;
+        const tokens = line.split(/[\s,;|:\-]+/).filter(Boolean);
+        for (const tok of tokens) {
+            const c = normalizeCountryCode(tok);
+            if (c) {
+                country = c;
+                break;
+            }
+        }
+        if (!country) continue;
+
+        const carrierMatch = line.match(carrierRegex);
+        const carrier = carrierMatch ? carrierMatch[1].toUpperCase().replace(/\s+/g, ' ') : 'CUSTOM';
+        const rangeMatch = line.match(rangeRegex);
+        const palletSpec = rangeMatch ? rangeMatch[1] : '1-33';
+        const zoneMatch = line.match(/\b(?:zone|plz|zip)\s*[:=]?\s*([A-Z0-9\-*]+)/i);
+        const zone = zoneMatch ? zoneMatch[1] : '*';
+
+        rows.push({
+            cells: [country, zone, carrier, palletSpec, priceMatch[1]]
+        });
+    }
+
+    return {
+        headers: ['destination_country', 'destination_postal_zone', 'carrier_name', 'pallets', 'rate_per_pallet_eur'],
+        rows
+    };
+}
+
+/**
+ * Parses a CSV, XLSX, ODS, or PDF buffer into canonical freight matrix objects
+ * ready for logisticsDatabaseService.upsertPrinthouseFreightMatrices().
+ */
+async function parseFreightMatrixFile(buffer, fileName = 'logistics.csv') {
+    const format = paperImportService.detectFormat(buffer);
+    if (format === 'UNKNOWN') {
+        const err = new Error('UNSUPPORTED_FORMAT: Supported formats for logistic costs are CSV, XLSX, ODS, and PDF.');
+        err.code = 'UNSUPPORTED_FORMAT';
+        err.statusCode = 422;
+        throw err;
+    }
+
+    let sheet;
+    if (format === 'PDF') {
+        const pdfQuoteExtractionService = require('../pdfQuoteExtractionService');
+        const extraction = await pdfQuoteExtractionService.extractPdfQuote(buffer, fileName, 'application/pdf');
+        if (!extraction || extraction.status === 'OCR_REQUIRED') {
+            const err = new Error('PDF_OCR_REQUIRED: Uploaded PDF contains no extractable text (scanned image). Please upload a text-based PDF, CSV, XLSX, or ODS.');
+            err.code = 'PDF_OCR_REQUIRED';
+            err.statusCode = 422;
+            throw err;
+        }
+        sheet = parseFreightPdfText(extraction.combinedText);
+    } else {
+        const parsed = paperImportService.parseSpreadsheetBuffer(buffer, format);
+        sheet = (parsed.sheets && parsed.sheets[0]) || { headers: [], rows: [] };
+    }
+
+    const headers = (sheet.headers || []).map(h => String(h || '').trim().toLowerCase());
+    const findIdx = (patterns, fallback = -1) => {
+        for (let i = 0; i < headers.length; i++) {
+            if (patterns.some(p => headers[i].includes(p))) return i;
+        }
+        return fallback;
+    };
+
+    const destCountryIdx = findIdx(['destination_country', 'dest_country', 'country', 'land', 'pais', 'país', 'destination', 'ziel'], 0);
+    const destZoneIdx = findIdx(['destination_postal_zone', 'postal_zone', 'zone', 'plz', 'zip'], -1);
+    const originCountryIdx = findIdx(['origin_country', 'origin', 'abgang'], -1);
+    const carrierIdx = findIdx(['carrier', 'spedition', 'transporte', 'provider'], -1);
+    const minPalletsIdx = findIdx(['min_pallet', 'pallets', 'palette', 'palet', 'tier', 'qty'], -1);
+    const maxPalletsIdx = findIdx(['max_pallet'], -1);
+    const rateIdx = findIdx(['rate_per_pallet', 'rate', 'price', 'preis', 'precio', 'cost', 'eur', 'tarif'], headers.length > 0 ? headers.length - 1 : 1);
+    const fuelIdx = findIdx(['fuel', 'diesel', 'kraftstoff', 'combustible'], -1);
+    const tailLiftIdx = findIdx(['tail_lift', 'hebebühne', 'hebebuehne', 'trampilla'], -1);
+    const transitMinIdx = findIdx(['transit_days_min', 'transit_min', 'days_min', 'laufzeit'], -1);
+    const transitMaxIdx = findIdx(['transit_days_max', 'transit_max', 'days_max'], -1);
+
+    const grouped = new Map();
+
+    for (const row of (sheet.rows || []).slice(0, 500)) {
+        const cells = row.cells || [];
+        const rawCountry = cells[destCountryIdx];
+        const destCountry = normalizeCountryCode(rawCountry);
+        if (!destCountry) continue;
+
+        const rateEur = parseNumeric(cells[rateIdx]);
+        if (rateEur === null || rateEur <= 0) continue;
+
+        const originCountry = originCountryIdx >= 0 ? (normalizeCountryCode(cells[originCountryIdx]) || 'DE') : 'DE';
+        const destZone = destZoneIdx >= 0 && cells[destZoneIdx] ? String(cells[destZoneIdx]).trim() : '*';
+        const carrierName = carrierIdx >= 0 && cells[carrierIdx] ? String(cells[carrierIdx]).trim().toUpperCase() : 'CUSTOM';
+        const fuelPct = fuelIdx >= 0 ? (parseNumeric(cells[fuelIdx]) || 0) : 0;
+        const tailLiftEur = tailLiftIdx >= 0 ? (parseNumeric(cells[tailLiftIdx]) || 0) : 0;
+        const transitMin = transitMinIdx >= 0 ? (parseInt(cells[transitMinIdx], 10) || 1) : 1;
+        const transitMax = transitMaxIdx >= 0 ? (parseInt(cells[transitMaxIdx], 10) || Math.max(transitMin + 1, 3)) : Math.max(transitMin + 1, 3);
+
+        const { minPallets, maxPallets } = parsePalletRange(
+            minPalletsIdx >= 0 ? cells[minPalletsIdx] : undefined,
+            maxPalletsIdx >= 0 ? cells[maxPalletsIdx] : undefined
+        );
+
+        const groupKey = `${originCountry}|${destCountry}|${destZone}|${carrierName}`;
+        if (!grouped.has(groupKey)) {
+            grouped.set(groupKey, {
+                originCountry,
+                originPostalZone: '*',
+                destinationCountry: destCountry,
+                destinationPostalZone: destZone,
+                carrierName,
+                transitDaysMin: transitMin,
+                transitDaysMax: transitMax,
+                pricingMode: 'PER_PALLET_STEPPED',
+                fuelSurchargePercent: fuelPct,
+                tailLiftSurchargeEur: tailLiftEur,
+                rateTiers: { tiers: [] }
+            });
+        }
+
+        grouped.get(groupKey).rateTiers.tiers.push({
+            minPallets,
+            maxPallets,
+            ratePerPalletEur: Number(rateEur.toFixed(2))
+        });
+    }
+
+    const matrices = Array.from(grouped.values()).map(m => {
+        m.rateTiers.tiers.sort((a, b) => a.minPallets - b.minPallets);
+        return m;
+    });
+
+    if (matrices.length === 0) {
+        const err = new Error('NO_VALID_FREIGHT_ROWS: No valid destination country and pallet rate rows were found in the uploaded file.');
+        err.code = 'NO_VALID_FREIGHT_ROWS';
+        err.statusCode = 422;
+        throw err;
+    }
+
+    return {
+        format,
+        matrices
+    };
+}
+
+module.exports = {
+    parseFreightMatrixFile,
+    parseFreightPdfText,
+    normalizeCountryCode
+};

@@ -32,6 +32,7 @@ import { ManualOfferForm } from './ManualOfferForm';
 import { VariantSpecTable } from './VariantSpecTable';
 import { CalculationComparisonView } from './CalculationComparisonView';
 import { GovernedAcceptanceView } from './GovernedAcceptanceView';
+import { GovernedQuoteSmokeTest } from '../pricing/quick-calibration/GovernedQuoteSmokeTest';
 import { BindingIcon } from './BindingFamilyIcons';
 import { printhouseCalibrationApi } from '../../../lib/printhouseCalibrationApi';
 import { getAuthToken } from '../../../lib/authStore';
@@ -187,6 +188,10 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
     const uploadRequestIdRef = useRef<number>(0);
     const [calculatingSolver, setCalculatingSolver] = useState<boolean>(false);
     const [isSubmittingAcceptance, setIsSubmittingAcceptance] = useState<boolean>(false);
+    const [showCounterCheckCalculator, setShowCounterCheckCalculator] = useState<boolean>(false);
+    const [uploadingLogistics, setUploadingLogistics] = useState<boolean>(false);
+    const [logisticsFeedback, setLogisticsFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+    const logisticsFileInputRef = useRef<HTMLInputElement | null>(null);
     const [onboardingDotState, setOnboardingDotState] = useState<DotChatState>('idle');
     const isFirstMountRef = useRef(true);
 
@@ -1780,38 +1785,158 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                         onBackToCompare={() => setCurrentStep(4)}
                     />
 
-                    {/* Phase 198A (LOGISTICS-03): Optional 1-Click Standard Logistics Matrix Adoption */}
-                    <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div className="space-y-0.5">
-                            <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                                <CheckCircle2 size={14} className="text-[#dc0000]" />
-                                <span>{t('accept.logisticsAdoptTitle')}</span>
+                    {/* Interactive Live Counter-Check Calculator (test other print runs, page counts, formats) */}
+                    <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xs">
+                        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                    <Calculator size={14} className="text-[#dc0000]" />
+                                    <span>{t('accept.counterCheckTitle')}</span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    {t('accept.counterCheckDesc')}
+                                </p>
                             </div>
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                {t('accept.logisticsAdoptDesc')}
-                            </p>
+                            <button
+                                type="button"
+                                data-testid="onboarding-toggle-counter-check-btn"
+                                onClick={() => setShowCounterCheckCalculator(prev => !prev)}
+                                className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
+                            >
+                                <Calculator size={13} />
+                                <span>{showCounterCheckCalculator ? t('accept.counterCheckHideBtn') : t('accept.counterCheckOpenBtn')}</span>
+                            </button>
                         </div>
-                        <button
-                            type="button"
-                            data-testid="onboarding-adopt-standard-logistics-btn"
-                            onClick={async () => {
-                                try {
-                                    await fetch(`/api/printhouses/${printerNodeId || 'site-1'}/freight-matrices`, {
-                                        method: 'PUT',
-                                        headers: {
-                                            'Content-Type': 'application/json',
-                                            'Authorization': `Bearer ${getAuthToken()}`
-                                        },
-                                        body: JSON.stringify({ adoptPlatformStandard: true })
-                                    });
-                                } catch (_) {
-                                    // Non-blocking in offline preview
-                                }
-                            }}
-                            className="px-3.5 py-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer"
-                        >
-                            {t('accept.logisticsAdoptBtn')}
-                        </button>
+                        {showCounterCheckCalculator && (
+                            <div className="border-t border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30">
+                                <GovernedQuoteSmokeTest
+                                    printerNodeId={printerNodeId}
+                                    printerNodeName={printerNodeName}
+                                    initialSpec={{
+                                        copies: families[selectedFamilyId]?.offer?.runs?.[0]?.quantity || 1000,
+                                        book_width_mm: families[selectedFamilyId]?.offer?.formatWidthMm || 210,
+                                        book_height_mm: families[selectedFamilyId]?.offer?.formatHeightMm || 297,
+                                        interior_pages: families[selectedFamilyId]?.offer?.interiorPages || 96,
+                                        interior_print: families[selectedFamilyId]?.offer?.interiorColors || '4/4',
+                                        cover_print: families[selectedFamilyId]?.offer?.coverColors || '4/0',
+                                        paper_weight_interior: families[selectedFamilyId]?.offer?.interiorWeightGsm || 130,
+                                        paper_weight_cover: families[selectedFamilyId]?.offer?.coverWeightGsm || 235,
+                                        binding_method: families[selectedFamilyId]?.offer?.bindingMethod || (selectedFamilyId === 'HARDCOVER' ? 'hardcover' : selectedFamilyId === 'WIRE_O' ? 'wire-o' : selectedFamilyId === 'SADDLE_STITCH' ? 'saddle stitch' : 'perfect bound'),
+                                        delivery_country: families[selectedFamilyId]?.offer?.deliveryCountry || 'DE'
+                                    }}
+                                />
+                            </div>
+                        )}
+                    </div>
+
+                    {/* Phase 198A (LOGISTICS-03): Standard Logistics Matrix (1-Click) + Individual Logistics Costs Upload */}
+                    <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                    <CheckCircle2 size={14} className="text-[#dc0000]" />
+                                    <span>{t('accept.logisticsAdoptTitle')}</span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    {t('accept.logisticsAdoptDesc')}
+                                </p>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <input
+                                    ref={logisticsFileInputRef}
+                                    type="file"
+                                    accept=".csv,.xlsx,.ods,.pdf,text/csv,application/pdf"
+                                    data-testid="onboarding-upload-logistics-file-input"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                        const file = e.target.files?.[0];
+                                        e.target.value = '';
+                                        if (!file) return;
+                                        setUploadingLogistics(true);
+                                        setLogisticsFeedback(null);
+                                        try {
+                                            const formData = new FormData();
+                                            formData.append('file', file);
+                                            const res = await fetch(`/api/printhouses/${printerNodeId || 'site-1'}/freight-matrices/import-file`, {
+                                                method: 'POST',
+                                                headers: {
+                                                    'Authorization': `Bearer ${getAuthToken()}`
+                                                },
+                                                body: formData
+                                            });
+                                            const data = await res.json().catch(() => ({}));
+                                            if (!res.ok || !data.ok) {
+                                                throw new Error(data.message || data.error || t('accept.logisticsUploadErr'));
+                                            }
+                                            setLogisticsFeedback({
+                                                type: 'success',
+                                                message: `${t('accept.logisticsUploadSuccess')} (${data.importedCount || 0})`
+                                            });
+                                        } catch (err: any) {
+                                            setLogisticsFeedback({
+                                                type: 'error',
+                                                message: err?.message || t('accept.logisticsUploadErr')
+                                            });
+                                        } finally {
+                                            setUploadingLogistics(false);
+                                        }
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    data-testid="onboarding-upload-individual-logistics-btn"
+                                    disabled={uploadingLogistics}
+                                    onClick={() => logisticsFileInputRef.current?.click()}
+                                    className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                >
+                                    <Upload size={13} />
+                                    <span>{uploadingLogistics ? t('accept.logisticsUploadingBtn') : t('accept.logisticsUploadBtn')}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    data-testid="onboarding-adopt-standard-logistics-btn"
+                                    disabled={uploadingLogistics}
+                                    onClick={async () => {
+                                        setLogisticsFeedback(null);
+                                        try {
+                                            const res = await fetch(`/api/printhouses/${printerNodeId || 'site-1'}/freight-matrices`, {
+                                                method: 'PUT',
+                                                headers: {
+                                                    'Content-Type': 'application/json',
+                                                    'Authorization': `Bearer ${getAuthToken()}`
+                                                },
+                                                body: JSON.stringify({ adoptPlatformStandard: true })
+                                            });
+                                            if (res.ok) {
+                                                setLogisticsFeedback({
+                                                    type: 'success',
+                                                    message: t('accept.logisticsAdoptSuccess')
+                                                });
+                                            } else {
+                                                setLogisticsFeedback({
+                                                    type: 'error',
+                                                    message: t('accept.logisticsUploadErr')
+                                                });
+                                            }
+                                        } catch (_) {
+                                            // Non-blocking in offline preview
+                                        }
+                                    }}
+                                    className="px-3.5 py-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                                >
+                                    {t('accept.logisticsAdoptBtn')}
+                                </button>
+                            </div>
+                        </div>
+                        {logisticsFeedback && (
+                            <div className={`text-[11px] font-semibold px-3 py-2 rounded-xl border ${
+                                logisticsFeedback.type === 'success'
+                                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-700 dark:text-red-300'
+                            }`}>
+                                {logisticsFeedback.message}
+                            </div>
+                        )}
                     </div>
                 </div>
             )}

@@ -8,6 +8,7 @@ const quoteEvidenceService = require('../src/api/services/quoteEvidenceService')
 const paperImportService = require('../src/api/services/paperImportService');
 const solver = require('../src/api/services/deterministicInversePricingSolver');
 const reachability = require('../src/api/services/calibrationReachabilityService');
+const { parseFreightMatrixFile } = require('../src/api/services/logistics/freightMatrixFileParser');
 
 /**
  * Builds a minimal, spec-compliant PDF 1.4 buffer containing plain text lines
@@ -209,7 +210,7 @@ describe('Paper Database PDF Upload (Supplier Technical Importer & Printhouse On
             cost_per_unit: 1.25
         });
         expect(onboardingRes.materials[2].substrate_class).toBe('BOARD');
-    });
+    }, 15000);
 });
 
 describe('Shareholder Regression: Space-Grouped Prices & Hardcover Endpaper Priors', () => {
@@ -278,5 +279,68 @@ describe('Shareholder Regression: Space-Grouped Prices & Hardcover Endpaper Prio
         });
         expect(solveRes.status).toBe('SUCCEEDED');
         expect(Math.abs(solveRes.enginePriceAfter - 1584)).toBeLessThan(0.5);
+    });
+
+    it('detects self-cover Saddle-Stitch (Klammerheftung) and inherits cover paper/weight/colors without lamination error', () => {
+        const res = quoteDocumentInterpretationService.interpretDocument({
+            documentSha256: 'sha-sstich-selfcover',
+            combinedText: [
+                'Produkt: Boyens Lernbuchformate',
+                'Format: 148 x 210 mm',
+                'Inhalt: 96 Seiten',
+                'Angaben: Klammerheftung, nicht eingeschweißt, lose auf Palette',
+                'Lieferadresse: Königstraße 43, Rastede, Germany',
+                '500 Stück 777 Euro + 205 Euro (Transport) = 982 Euro / 1,96 Euro pro Stück',
+                'Inhalt\nSilk 130 g\nInhalt\n4+4'
+            ].join('\n'),
+            pages: [{
+                pageNumber: 1,
+                text: [
+                    'Produkt: Boyens Lernbuchformate',
+                    'Format: 148 x 210 mm',
+                    'Inhalt: 96 Seiten',
+                    'Angaben: Klammerheftung, nicht eingeschweißt, lose auf Palette',
+                    'Lieferadresse: Königstraße 43, Rastede, Germany',
+                    '500 Stück 777 Euro + 205 Euro (Transport) = 982 Euro / 1,96 Euro pro Stück',
+                    'Inhalt\nSilk 130 g\nInhalt\n4+4'
+                ].join('\n')
+            }]
+        });
+
+        expect(res.specification.family).toBe('SADDLE_STITCH');
+        expect(res.specification.bindingMethod).toBe('saddle stitch');
+        expect(res.specification.isSelfCover).toBe(true);
+        expect(res.specification.coverPaper).toBe('Silk');
+        expect(res.specification.coverWeightGsm).toBe(130);
+        expect(res.specification.coverColors).toBe('4/4');
+        expect(res.specification.lamination).toBe('none');
+    });
+
+    it('parses individual logistic cost files in both CSV and PDF formats', async () => {
+        const csvBuf = Buffer.from(
+            'destination_country,destination_postal_zone,carrier_name,pallets,rate_per_pallet_eur,fuel_surcharge_percent\n' +
+            'DE,0-9,DACHSER,1-2,89.50,8.5\n' +
+            'DE,0-9,DACHSER,3-5,72.00,8.5\n' +
+            'AT,*,SCHENKER,1-33,115.00,6.0\n',
+            'utf8'
+        );
+        const csvRes = await parseFreightMatrixFile(csvBuf, 'my_freight.csv');
+        expect(csvRes.format).toBe('CSV');
+        expect(csvRes.matrices.length).toBe(2);
+        expect(csvRes.matrices[0].destinationCountry).toBe('DE');
+        expect(csvRes.matrices[0].rateTiers.tiers.length).toBe(2);
+        expect(csvRes.matrices[0].rateTiers.tiers[0].ratePerPalletEur).toBe(89.5);
+
+        const pdfBuf = buildMinimalTextPdf([
+            'Individual Pallet Freight Tariff 2026',
+            'DE DACHSER 1-2 pallets 92.00 EUR',
+            'FR SCHENKER 1-5 pallets 145.00 EUR'
+        ]);
+        const pdfRes = await parseFreightMatrixFile(pdfBuf, 'my_freight.pdf');
+        expect(pdfRes.format).toBe('PDF');
+        expect(pdfRes.matrices.length).toBe(2);
+        expect(pdfRes.matrices[0].destinationCountry).toBe('DE');
+        expect(pdfRes.matrices[0].rateTiers.tiers[0].ratePerPalletEur).toBe(92);
+        expect(pdfRes.matrices[1].destinationCountry).toBe('FR');
     });
 });

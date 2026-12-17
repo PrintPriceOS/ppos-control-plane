@@ -272,7 +272,7 @@ class QuoteDocumentInterpretationService {
         } else if (/\b(?:wire-?o|spiral(?:e|bindung)?)\b/i.test(text)) {
             family = 'WIRE_O';
             bindingMethod = 'wire-o';
-        } else if (/\b(?:r(?:ü|ue)ckstich(?:heftung)?|drahtheftung|sattelheftung|heftung|staple)\b/i.test(text) && !/fadenheftung/i.test(text)) {
+        } else if (/\b(?:r(?:ü|ue)ckstich(?:heftung)?|klammerheftung|drahtheftung|sattelheftung|heftung|staple)\b/i.test(text) && !/fadenheftung/i.test(text)) {
             family = 'SADDLE_STITCH';
             bindingMethod = 'saddle stitch';
         } else if (/\b(?:broschur|softcover)\b/i.test(text)) {
@@ -394,6 +394,21 @@ class QuoteDocumentInterpretationService {
             text.match(/Vorsatz(?:\/Nachsatz)?\s*[:\t ][^\r\n]*?\b([0-5][+/][0-5])(?:\s*-?\s*farbig)?\b/i);
         if (vorsatzInkMatch) {
             spec.endpaperColors = vorsatzInkMatch[1].replace('+', '/');
+        }
+
+        // Self-cover Saddle-Stitch booklets (e.g. Klammerheftung with only Inhalt paper/colors and no separate Umschlag)
+        if (family === 'SADDLE_STITCH' && !spec.coverPaper && spec.interiorPaper) {
+            spec.isSelfCover = true;
+            spec.coverPaper = spec.interiorPaper;
+            if (!spec.coverWeightGsm && spec.interiorWeightGsm) {
+                spec.coverWeightGsm = spec.interiorWeightGsm;
+            }
+            if (!spec.coverColors && spec.interiorColors) {
+                spec.coverColors = spec.interiorColors;
+            }
+            if (spec.lamination === undefined) {
+                spec.lamination = 'none';
+            }
         }
 
         // Delivery Country from Lieferadresse

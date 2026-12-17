@@ -332,11 +332,12 @@ export function canonicalizeToEngineBookSpec(
         missingFields.push('interior_print');
     }
 
-    const coverPrint = normalizePrintColors(offer.coverColors);
-    if (!coverPrint || !VALID_COVER_PRINTS.has(coverPrint)) {
-        errors.push(`cover_print must be one of: 1/0, 1/1, 2/0, 2/2, 3/0, 3/3, 4/0, 4/4, 5/0, 5/5 (received: ${coverPrint || 'none'})`);
-        missingFields.push('cover_print');
-    }
+    // Resolve binding method early so self-cover Saddle-Stitch booklets can inherit interior paper/print
+    const bindingMethod = normalizeBindingMethod(offer.bindingMethod);
+    const isSaddleStitch =
+        bindingMethod === 'saddle stitch' ||
+        offer.family === 'SADDLE_STITCH' ||
+        offer.product_family === 'SADDLE_STITCH';
 
     // 5. Paper Types & Weights
     const rawInteriorPaper = offer.interiorPaper || offer.interiorPaperType;
@@ -354,21 +355,31 @@ export function canonicalizeToEngineBookSpec(
     }
 
     const rawCoverPaper = offer.coverPaper || offer.coverPaperType;
-    const paperTypeCover = normalizePaperTypeCover(rawCoverPaper);
+    const isSelfCoverSaddleStitch = Boolean(isSaddleStitch && !rawCoverPaper && paperTypeInterior);
+
+    const coverPrint = normalizePrintColors(offer.coverColors) || (isSelfCoverSaddleStitch && interiorPrint && VALID_COVER_PRINTS.has(interiorPrint) ? interiorPrint : null);
+    if (!coverPrint || !VALID_COVER_PRINTS.has(coverPrint)) {
+        errors.push(`cover_print must be one of: 1/0, 1/1, 2/0, 2/2, 3/0, 3/3, 4/0, 4/4, 5/0, 5/5 (received: ${coverPrint || 'none'})`);
+        missingFields.push('cover_print');
+    }
+
+    const paperTypeCover = normalizePaperTypeCover(rawCoverPaper) || (isSelfCoverSaddleStitch ? normalizePaperTypeCover(rawInteriorPaper) : null);
     if (!paperTypeCover) {
         errors.push(`paper_type_cover is required and must be recognized (received: ${rawCoverPaper || 'none'})`);
         missingFields.push('paper_type_cover');
     }
 
-    const rawCoverWeight = offer.coverWeightGsm !== undefined ? offer.coverWeightGsm : offer.coverPaperWeightGsm;
+    const rawCoverWeight = offer.coverWeightGsm !== undefined
+        ? offer.coverWeightGsm
+        : (offer.coverPaperWeightGsm !== undefined ? offer.coverPaperWeightGsm : (isSelfCoverSaddleStitch ? rawInteriorWeight : undefined));
     const paperWeightCover = Number(rawCoverWeight);
-    if (rawCoverWeight === undefined || rawCoverWeight === null || isNaN(paperWeightCover) || paperWeightCover < 100 || paperWeightCover > 600) {
-        errors.push('paper_weight_cover must be between 100 and 600');
+    const minCoverWeight = isSelfCoverSaddleStitch ? 60 : 100;
+    if (rawCoverWeight === undefined || rawCoverWeight === null || isNaN(paperWeightCover) || paperWeightCover < minCoverWeight || paperWeightCover > 600) {
+        errors.push(`paper_weight_cover must be between ${minCoverWeight} and 600`);
         missingFields.push('paper_weight_cover');
     }
 
-    // 6. Binding Method
-    const bindingMethod = normalizeBindingMethod(offer.bindingMethod);
+    // 6. Binding Method validation
     if (!bindingMethod || !VALID_BINDING_METHODS.has(bindingMethod)) {
         errors.push(`binding_method must be one of: ${Array.from(VALID_BINDING_METHODS).join(', ')} (received: ${offer.bindingMethod || 'none'})`);
         missingFields.push('binding_method');
@@ -387,9 +398,14 @@ export function canonicalizeToEngineBookSpec(
     const normLam = normalizeLamination(offer.lamination);
     let lamination: 'gloss' | 'matt' | 'varnish' | null = null;
     if (normLam === undefined) {
-        // If unknown or unspecified, do NOT silently assume unlaminated; require confirmation
-        errors.push(`lamination must be explicitly specified (gloss, matt, varnish, or none; received: ${offer.lamination || 'unspecified'})`);
-        missingFields.push('lamination');
+        if (isSelfCoverSaddleStitch) {
+            // Self-cover saddle-stitch booklets default to unlaminated unless explicitly laminated
+            lamination = null;
+        } else {
+            // If unknown or unspecified, do NOT silently assume unlaminated; require confirmation
+            errors.push(`lamination must be explicitly specified (gloss, matt, varnish, or none; received: ${offer.lamination || 'unspecified'})`);
+            missingFields.push('lamination');
+        }
     } else {
         lamination = normLam;
     }

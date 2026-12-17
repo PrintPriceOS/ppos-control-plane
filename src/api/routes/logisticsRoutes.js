@@ -136,6 +136,11 @@ function createLogisticsRouter(options = {}) {
     let router;
     try {
         const express = require('express');
+const multer = require('multer');
+const { parseFreightMatrixFile } = require('../services/logistics/freightMatrixFileParser');
+const freightFileUpload = multer({
+    limits: { fileSize: 10 * 1024 * 1024 } // 10 MB max
+});
         router = express.Router({ mergeParams: true });
     } catch (_) {
         router = createFallbackRouter();
@@ -295,10 +300,48 @@ function createLogisticsRouter(options = {}) {
         }
     };
 
+    /**
+     * POST /printhouses/:id/freight-matrices/import-file
+     * Uploads an individual logistic cost table (CSV, XLSX, ODS, PDF) and upserts printhouse freight matrices.
+     */
+    const handleImportFreightMatricesFile = async (req, res) => {
+        try {
+            const printhouseId = req.params.id || (req.body && req.body.printhouseId);
+            if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+                return res.status(400).json({
+                    ok: false,
+                    error: 'MISSING_FILE',
+                    message: 'A valid CSV, XLSX, ODS, or PDF freight cost file is required.'
+                });
+            }
+
+            const parsed = await parseFreightMatrixFile(req.file.buffer, req.file.originalname);
+            const result = await logisticsService.upsertPrinthouseFreightMatrices(printhouseId, {
+                matrices: parsed.matrices
+            });
+
+            return res.json({
+                ok: true,
+                success: true,
+                format: parsed.format,
+                importedCount: parsed.matrices.length,
+                ...result
+            });
+        } catch (err) {
+            return res.status(err.statusCode || 400).json({
+                ok: false,
+                error: err.code || 'FREIGHT_IMPORT_FAILED',
+                message: err.message
+            });
+        }
+    };
+
     router.get('/printhouses/:id/freight-matrices', handleGetFreightMatrices);
     router.put('/printhouses/:id/freight-matrices', handlePutFreightMatrices);
+    router.post('/printhouses/:id/freight-matrices/import-file', freightFileUpload.single('file'), handleImportFreightMatricesFile);
     router.get('/:id/freight-matrices', handleGetFreightMatrices);
     router.put('/:id/freight-matrices', handlePutFreightMatrices);
+    router.post('/:id/freight-matrices/import-file', freightFileUpload.single('file'), handleImportFreightMatricesFile);
 
     /**
      * POST & GET /shipments/:id/labels/sscc-pdf (mounted at /api/logistics/shipments/:id/labels/sscc-pdf)
