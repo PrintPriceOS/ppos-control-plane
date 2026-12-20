@@ -22,6 +22,11 @@
  * - Preserves strict segregation between manufacturing, packaging consumables, and carrier freight costs.
  */
 
+const multer = require('multer');
+const { parseFreightMatrixFile } = require('../services/logistics/freightMatrixFileParser');
+const freightFileUpload = multer({
+    limits: { fileSize: 10 * 1024 * 1024 } // 10 MB max
+});
 const { LogisticsDatabaseService } = require('../services/logistics/logisticsDatabaseService');
 const {
     generateSsccLabelsPdf,
@@ -136,11 +141,6 @@ function createLogisticsRouter(options = {}) {
     let router;
     try {
         const express = require('express');
-const multer = require('multer');
-const { parseFreightMatrixFile } = require('../services/logistics/freightMatrixFileParser');
-const freightFileUpload = multer({
-    limits: { fileSize: 10 * 1024 * 1024 } // 10 MB max
-});
         router = express.Router({ mergeParams: true });
     } catch (_) {
         router = createFallbackRouter();
