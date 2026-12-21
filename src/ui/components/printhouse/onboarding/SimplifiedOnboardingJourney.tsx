@@ -192,6 +192,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
     const [uploadingLogistics, setUploadingLogistics] = useState<boolean>(false);
     const [logisticsFeedback, setLogisticsFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const logisticsFileInputRef = useRef<HTMLInputElement | null>(null);
+    const autoSolvedKeyRef = useRef<string | null>(null);
     const [onboardingDotState, setOnboardingDotState] = useState<DotChatState>('idle');
     const isFirstMountRef = useRef(true);
 
@@ -1171,6 +1172,58 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
     };
 
     // ── Step 5 Governed Acceptance with Immutable Revision ──
+    // Auto-calculate immediately when landing on Step 4 (Compare) with an uploaded offer
+    // so the printer sees calibration results right away without extra manual confirmations.
+    React.useEffect(() => {
+        if (currentStep !== 4) return;
+        const offer = currentOfferRef.current;
+        if (!offer || !Array.isArray(offer.runs) || offer.runs.length === 0) return;
+        if (calculatingSolver || comparisonData.isCalculated || comparisonData.calculationError) return;
+
+        const key = `${selectedFamilyId}:${selectedVariantId || offer.runs[0]?.id || 'default'}:${offer.quoteRef || ''}`;
+        if (autoSolvedKeyRef.current === key) return;
+        autoSolvedKeyRef.current = key;
+
+        handleRunSolver(offer);
+    }, [currentStep, selectedFamilyId, selectedVariantId, calculatingSolver, comparisonData.isCalculated, comparisonData.calculationError]);
+
+    const buildSmokeTestInitialSpec = () => {
+        const offer = currentOffer;
+        const canon = canonicalizeToEngineBookSpec(offer, selectedVariantId || undefined);
+        if (canon.bookSpec) {
+            return {
+                copies: canon.bookSpec.copies || 1000,
+                book_width_mm: canon.bookSpec.book_width_mm || 210,
+                book_height_mm: canon.bookSpec.book_height_mm || 297,
+                interior_pages: canon.bookSpec.interior_pages || 96,
+                interior_print: canon.bookSpec.interior_print || '4/4',
+                cover_print: canon.bookSpec.cover_print || '4/0',
+                paper_type_interior: canon.bookSpec.paper_type_interior || 'mc',
+                paper_weight_interior: canon.bookSpec.paper_weight_interior || 130,
+                paper_type_cover: canon.bookSpec.paper_type_cover || 'mc',
+                paper_weight_cover: canon.bookSpec.paper_weight_cover || 235,
+                lamination: canon.bookSpec.lamination ?? '',
+                binding_method: canon.bookSpec.binding_method || 'perfect bound',
+                delivery_country: canon.bookSpec.delivery_country || 'DE'
+            };
+        }
+        return {
+            copies: offer?.runs?.[0]?.quantity || 1000,
+            book_width_mm: offer?.formatWidthMm || 210,
+            book_height_mm: offer?.formatHeightMm || 297,
+            interior_pages: offer?.interiorPages || 96,
+            interior_print: offer?.interiorColors || '4/4',
+            cover_print: offer?.coverColors || '4/0',
+            paper_type_interior: 'mc',
+            paper_weight_interior: offer?.interiorWeightGsm || 130,
+            paper_type_cover: 'mc',
+            paper_weight_cover: offer?.coverWeightGsm || 235,
+            lamination: offer?.lamination && offer.lamination !== 'none' ? offer.lamination : '',
+            binding_method: offer?.bindingMethod || (selectedFamilyId === 'HARDCOVER' ? 'hardcover' : selectedFamilyId === 'WIRE_O' ? 'wire-o' : selectedFamilyId === 'SADDLE_STITCH' ? 'saddle stitch' : 'perfect bound'),
+            delivery_country: offer?.deliveryCountry || 'DE'
+        };
+    };
+
     const handleAcceptProposal = async () => {
         if (isSubmittingAcceptance) return;
         setIsSubmittingAcceptance(true);
@@ -1768,6 +1821,40 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                         onProceedToAcceptance={() => setCurrentStep(5)}
                         onBackToReview={() => setCurrentStep(3)}
                     />
+
+                    {/* Immediate Live Counter-Check Calculator on Step 4 (no Accept required first!) */}
+                    <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xs">
+                        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                    <Calculator size={14} className="text-[#dc0000]" />
+                                    <span>{t('accept.counterCheckTitle')}</span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                    {t('accept.counterCheckDesc')}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                data-testid="step4-toggle-counter-check-btn"
+                                onClick={() => setShowCounterCheckCalculator(prev => !prev)}
+                                className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
+                            >
+                                <Calculator size={13} />
+                                <span>{showCounterCheckCalculator ? t('accept.counterCheckHideBtn') : t('accept.counterCheckOpenBtn')}</span>
+                            </button>
+                        </div>
+                        {showCounterCheckCalculator && (
+                            <div className="border-t border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30">
+                                <GovernedQuoteSmokeTest
+                                    key={`step4-smoke-${selectedFamilyId}-${currentOffer.quoteRef || 'none'}`}
+                                    printerNodeId={printerNodeId}
+                                    printerNodeName={printerNodeName}
+                                    initialSpec={buildSmokeTestInitialSpec()}
+                                />
+                            </div>
+                        )}
+                    </div>
                 </div>
             )}
 
@@ -1810,26 +1897,17 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                         {showCounterCheckCalculator && (
                             <div className="border-t border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30">
                                 <GovernedQuoteSmokeTest
+                                    key={`step5-smoke-${selectedFamilyId}-${currentOffer.quoteRef || 'none'}`}
                                     printerNodeId={printerNodeId}
                                     printerNodeName={printerNodeName}
-                                    initialSpec={{
-                                        copies: families[selectedFamilyId]?.offer?.runs?.[0]?.quantity || 1000,
-                                        book_width_mm: families[selectedFamilyId]?.offer?.formatWidthMm || 210,
-                                        book_height_mm: families[selectedFamilyId]?.offer?.formatHeightMm || 297,
-                                        interior_pages: families[selectedFamilyId]?.offer?.interiorPages || 96,
-                                        interior_print: families[selectedFamilyId]?.offer?.interiorColors || '4/4',
-                                        cover_print: families[selectedFamilyId]?.offer?.coverColors || '4/0',
-                                        paper_weight_interior: families[selectedFamilyId]?.offer?.interiorWeightGsm || 130,
-                                        paper_weight_cover: families[selectedFamilyId]?.offer?.coverWeightGsm || 235,
-                                        binding_method: families[selectedFamilyId]?.offer?.bindingMethod || (selectedFamilyId === 'HARDCOVER' ? 'hardcover' : selectedFamilyId === 'WIRE_O' ? 'wire-o' : selectedFamilyId === 'SADDLE_STITCH' ? 'saddle stitch' : 'perfect bound'),
-                                        delivery_country: families[selectedFamilyId]?.offer?.deliveryCountry || 'DE'
-                                    }}
+                                    initialSpec={buildSmokeTestInitialSpec()}
                                 />
                             </div>
                         )}
                     </div>
 
-                    {/* Phase 198A (LOGISTICS-03): Standard Logistics Matrix (1-Click) + Individual Logistics Costs Upload */}
+                    {/* Phase 198A (LOGISTICS-03): Shown here only in standalone Industrial Pricing; in Guided Onboarding it lives in Stage 2 next to Paper DB */}
+                    {!isGuidedMode && (
                     <div className="p-4 bg-zinc-50 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 rounded-2xl space-y-3">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                             <div className="space-y-0.5">
@@ -1938,6 +2016,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                             </div>
                         )}
                     </div>
+                    )}
                 </div>
             )}
         </div>

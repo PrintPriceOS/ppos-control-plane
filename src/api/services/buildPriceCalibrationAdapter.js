@@ -153,6 +153,15 @@ class BuildPriceCalibrationAdapter {
             endpapersPrint = 'none';
         }
 
+        const isSelfCover = Boolean(
+            bookSpec.is_self_cover ||
+            bookSpec.isSelfCover ||
+            (bindingCode === 'ss' &&
+                String(bookSpec.paper_type_cover || '').toLowerCase() === String(bookSpec.paper_type_interior || '').toLowerCase() &&
+                Number(bookSpec.paper_weight_cover || bookSpec.coverWeightGsm || 0) === Number(bookSpec.paper_weight_interior || bookSpec.interiorWeightGsm || 0) &&
+                !laminationType)
+        );
+
         return {
             copies,
             interiorPages,
@@ -162,6 +171,7 @@ class BuildPriceCalibrationAdapter {
             coverColorKey,
             bindingCode,
             isHardcover,
+            isSelfCover,
             blockBindingMethod,
             blockBindingCode,
             laminationType,
@@ -202,10 +212,19 @@ class BuildPriceCalibrationAdapter {
 
         // 1. Build canonical BPE params from bookSpec
         const isHardcover = bookSpec.family === 'HARDCOVER' || bookSpec.product_family === 'HARDCOVER' || bookSpec.construction === 'hardcover' || bookSpec.binding_method === 'hardcover';
+        const isSaddleStitch = bookSpec.binding_method === 'saddle stitch' || bookSpec.bindingCode === 'ss';
+        const isSelfCover = Boolean(
+            bookSpec.is_self_cover ||
+            bookSpec.isSelfCover ||
+            (isSaddleStitch &&
+                String(bookSpec.paper_type_cover || '').toLowerCase() === String(bookSpec.paper_type_interior || '').toLowerCase() &&
+                Number(bookSpec.paper_weight_cover || 0) === Number(bookSpec.paper_weight_interior || 0) &&
+                !bookSpec.lamination)
+        );
         const bpeParams = {
             copies: Number(bookSpec.copies) || 1,
             interior_pages: Number(bookSpec.interior_pages) || 1,
-            cover_pages: 4,
+            cover_pages: isSelfCover ? 0 : 4,
             book_width_mm: Number(bookSpec.book_width_mm) || 148,
             book_height_mm: Number(bookSpec.book_height_mm) || 210,
             paper_weight_interior: Number(bookSpec.paper_weight_interior) || 80,
@@ -213,7 +232,7 @@ class BuildPriceCalibrationAdapter {
             paper_type_interior: bookSpec.paper_type_interior || 'offset',
             paper_type_cover: bookSpec.paper_type_cover || 'mc',
             interior_print: bookSpec.interior_print || '1/1',
-            cover_print: bookSpec.cover_print || '4/0',
+            cover_print: isSelfCover ? 'none' : (bookSpec.cover_print || '4/0'),
             product_family: isHardcover ? 'HARDCOVER' : 'SOFTCOVER',
             construction: isHardcover ? 'hardcover' : 'softcover',
             binding_method: isHardcover ? 'hardcover' : (bookSpec.binding_method || 'perfect bound'),

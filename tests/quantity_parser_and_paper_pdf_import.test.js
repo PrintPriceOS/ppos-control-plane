@@ -314,6 +314,28 @@ describe('Shareholder Regression: Space-Grouped Prices & Hardcover Endpaper Prio
         expect(res.specification.coverWeightGsm).toBe(130);
         expect(res.specification.coverColors).toBe('4/4');
         expect(res.specification.lamination).toBe('none');
+
+        // Self-cover Saddle-Stitch must NOT double-charge cover_var from previously locked Softcover rates
+        const lockedRates = {
+            cover_fixed_by_colours: { '4': 21.0905 },
+            cover_var_per_1000_by_colours: { '4': 421.8094 },
+            interior_full_colour_fixed: { '16p': 42.3444 },
+            interior_full_colour_var: { '16p': 4.2814 },
+            paper_price_interior_by_kilo: { mc: 0.6601 },
+            paper_price_cover_by_kilo: { mc: 2.0057 }
+        };
+        const ssSpec = {
+            copies: 500, interior_pages: 96, book_width_mm: 148, book_height_mm: 210,
+            interior_print: '4/4', cover_print: '4/4', paper_type_interior: 'mc', paper_weight_interior: 130,
+            paper_type_cover: 'mc', paper_weight_cover: 130, binding_method: 'saddle stitch', lamination: null, delivery_country: 'DE'
+        };
+        const ssSolve = solver.solve({
+            bookSpec: ssSpec,
+            currentRatesSnapshot: lockedRates,
+            targetManufacturingPrice: 777
+        });
+        expect(ssSolve.status).toBe('SUCCEEDED');
+        expect(Math.abs(ssSolve.enginePriceAfter - 777)).toBeLessThan(0.5);
     });
 
     it('parses individual logistic cost files in both CSV and PDF formats', async () => {

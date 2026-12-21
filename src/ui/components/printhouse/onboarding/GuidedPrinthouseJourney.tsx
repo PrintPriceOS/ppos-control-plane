@@ -736,6 +736,60 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
     const [paperDbImportedCount, setPaperDbImportedCount] = useState<number>(0);
     const [uploadingPaperDb, setUploadingPaperDb] = useState<boolean>(false);
     const [paperDbError, setPaperDbError] = useState<string | null>(null);
+    const [uploadingLogistics, setUploadingLogistics] = useState<boolean>(false);
+    const [logisticsFeedback, setLogisticsFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+    const handleAdoptStandardLogistics = async () => {
+        setUploadingLogistics(true);
+        setLogisticsFeedback(null);
+        try {
+            const token = getAuthToken();
+            const res = await fetch(`/api/printhouses/${printerNodeId || 'site-1'}/freight-matrices`, {
+                method: 'PUT',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ adoptPlatformStandard: true })
+            });
+            if (res.ok) {
+                setLogisticsFeedback({ type: 'success', message: t('accept.logisticsAdoptSuccess') });
+            } else {
+                setLogisticsFeedback({ type: 'error', message: t('accept.logisticsUploadErr') });
+            }
+        } catch (err: any) {
+            setLogisticsFeedback({ type: 'error', message: err?.message || t('accept.logisticsUploadErr') });
+        } finally {
+            setUploadingLogistics(false);
+        }
+    };
+
+    const handleUploadIndividualLogistics = async (file: File) => {
+        setUploadingLogistics(true);
+        setLogisticsFeedback(null);
+        try {
+            const token = getAuthToken();
+            const formData = new FormData();
+            formData.append('file', file);
+            const res = await fetch(`/api/printhouses/${printerNodeId || 'site-1'}/freight-matrices/import-file`, {
+                method: 'POST',
+                headers: token ? { 'Authorization': `Bearer ${token}` } : undefined,
+                body: formData
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) {
+                throw new Error(data.message || data.error || t('accept.logisticsUploadErr'));
+            }
+            setLogisticsFeedback({
+                type: 'success',
+                message: `${t('accept.logisticsUploadSuccess')} (${data.importedCount || 0})`
+            });
+        } catch (err: any) {
+            setLogisticsFeedback({ type: 'error', message: err?.message || t('accept.logisticsUploadErr') });
+        } finally {
+            setUploadingLogistics(false);
+        }
+    };
 
     const handleUploadPaperDatabaseCsv = async (file: File) => {
         const token = getAuthToken();
@@ -973,7 +1027,7 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                         pricingMethod: 'ASSISTANT',
                         entryMode: 'UPLOAD_PDF',
                         uploadedFileName: file.name,
-                        step: 3,
+                        step: 4,
                         selectedVariantId: initialVariantId,
                         offer: builtOffer,
                         lastSavedTimestamp: Date.now()
@@ -1362,6 +1416,10 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                         uploadingPaperDb={uploadingPaperDb}
                         paperDbError={paperDbError}
                         onUploadPaperDatabaseCsv={handleUploadPaperDatabaseCsv}
+                        uploadingLogistics={uploadingLogistics}
+                        logisticsFeedback={logisticsFeedback}
+                        onAdoptStandardLogistics={handleAdoptStandardLogistics}
+                        onUploadIndividualLogistics={handleUploadIndividualLogistics}
                         onToggleFamily={handleToggleFamily}
                         onSelectActiveFamily={handleSelectActiveFamily}
                         onContinueToPricing={handleContinueToPricing}

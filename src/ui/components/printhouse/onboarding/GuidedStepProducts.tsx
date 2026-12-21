@@ -29,6 +29,10 @@ interface GuidedStepProductsProps {
     uploadingPaperDb?: boolean;
     paperDbError?: string | null;
     onUploadPaperDatabaseCsv?: (file: File) => void;
+    uploadingLogistics?: boolean;
+    logisticsFeedback?: { type: 'success' | 'error'; message: string } | null;
+    onAdoptStandardLogistics?: () => void;
+    onUploadIndividualLogistics?: (file: File) => void;
     onToggleFamily: (familyId: ProductFamilyId) => void;
     onSelectActiveFamily: (familyId: ProductFamilyId) => void;
     onContinueToPricing: () => void;
@@ -80,6 +84,10 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
     uploadingPaperDb = false,
     paperDbError = null,
     onUploadPaperDatabaseCsv,
+    uploadingLogistics = false,
+    logisticsFeedback = null,
+    onAdoptStandardLogistics,
+    onUploadIndividualLogistics,
     onToggleFamily,
     onSelectActiveFamily,
     onContinueToPricing,
@@ -90,6 +98,7 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
     const activeCount = Object.values(enabledFamilies).filter(Boolean).length;
     const fileInputRefs = useRef<Partial<Record<ProductFamilyId, HTMLInputElement | null>>>({});
     const paperCsvInputRef = useRef<HTMLInputElement | null>(null);
+    const logisticsFileInputRef = useRef<HTMLInputElement | null>(null);
     const [dragOverFamily, setDragOverFamily] = useState<ProductFamilyId | null>(null);
 
     const handleFilePicked = (familyId: ProductFamilyId, file?: File | null) => {
@@ -383,15 +392,6 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
                                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                                     <button
                                         type="button"
-                                        data-testid="products-paper-db-template-btn"
-                                        onClick={handleDownloadPaperCsvTemplate}
-                                        className="px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
-                                    >
-                                        <Download size={13} />
-                                        <span>{t('guided.products.paperDbDownloadTemplate')}</span>
-                                    </button>
-                                    <button
-                                        type="button"
                                         disabled={uploadingPaperDb}
                                         onClick={() => paperCsvInputRef.current?.click()}
                                         className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60 ${
@@ -413,6 +413,79 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
                                         )}
                                     </button>
                                 </div>
+                            </div>
+                        )}
+
+                        {/* Logistics Costs: Standard (1-Click) + Individual Upload (CSV / XLSX / ODS / PDF) right next to Paper DB */}
+                        {(onAdoptStandardLogistics || onUploadIndividualLogistics) && (
+                            <div
+                                data-testid="products-logistics-upload"
+                                className={`p-3 rounded-xl border border-dashed space-y-2 transition-colors ${
+                                    logisticsFeedback?.type === 'success'
+                                        ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/20'
+                                        : 'border-zinc-300 dark:border-zinc-700 bg-zinc-50/80 dark:bg-zinc-900/50'
+                                }`}
+                            >
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div className="space-y-0.5 min-w-0">
+                                        <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                            <ShieldCheck size={14} className={logisticsFeedback?.type === 'success' ? 'text-emerald-600' : 'text-[#dc0000]'} />
+                                            <span>{t('accept.logisticsAdoptTitle')}</span>
+                                        </div>
+                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                            {t('accept.logisticsAdoptDesc')}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                        {onUploadIndividualLogistics && (
+                                            <>
+                                                <input
+                                                    ref={logisticsFileInputRef}
+                                                    type="file"
+                                                    accept=".csv,.xlsx,.ods,.pdf,text/csv,application/pdf"
+                                                    data-testid="products-logistics-file-input"
+                                                    className="hidden"
+                                                    onChange={(e) => {
+                                                        const f = e.target.files?.[0];
+                                                        if (f) onUploadIndividualLogistics(f);
+                                                        e.target.value = '';
+                                                    }}
+                                                />
+                                                <button
+                                                    type="button"
+                                                    data-testid="products-upload-individual-logistics-btn"
+                                                    disabled={uploadingLogistics}
+                                                    onClick={() => logisticsFileInputRef.current?.click()}
+                                                    className="px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:border-[#dc0000] hover:text-[#dc0000] text-zinc-800 dark:text-zinc-100 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                                >
+                                                    <Upload size={13} />
+                                                    <span>{uploadingLogistics ? t('accept.logisticsUploadingBtn') : t('accept.logisticsUploadBtn')}</span>
+                                                </button>
+                                            </>
+                                        )}
+                                        {onAdoptStandardLogistics && (
+                                            <button
+                                                type="button"
+                                                data-testid="products-adopt-standard-logistics-btn"
+                                                disabled={uploadingLogistics}
+                                                onClick={onAdoptStandardLogistics}
+                                                className="px-3.5 py-2 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+                                            >
+                                                {t('accept.logisticsAdoptBtn')}
+                                            </button>
+                                        )}
+                                    </div>
+                                </div>
+                                {logisticsFeedback && (
+                                    <div className={`text-[11px] font-semibold flex items-center gap-1 ${
+                                        logisticsFeedback.type === 'success'
+                                            ? 'text-emerald-700 dark:text-emerald-300'
+                                            : 'text-red-600 dark:text-red-400'
+                                    }`}>
+                                        {logisticsFeedback.type === 'error' && <AlertCircle size={12} />}
+                                        <span>{logisticsFeedback.message}</span>
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

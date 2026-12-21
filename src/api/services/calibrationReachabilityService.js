@@ -218,8 +218,11 @@ class CalibrationReachabilityService {
             try {
                 baseActive[intFixedKey] = checkAndResolveRate(intFixedKey, sigKey, 80.31, true);
                 baseActive[intVarKey] = checkAndResolveRate(intVarKey, sigKey, 8.12, true);
-                baseActive.cover_fixed_by_colours = checkAndResolveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true);
-                baseActive.cover_var_per_1000_by_colours = checkAndResolveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true);
+                if (!p.isSelfCover) {
+                    baseActive.cover_fixed_by_colours = checkAndResolveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true);
+                    baseActive.cover_var_per_1000_by_colours = checkAndResolveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true);
+                    baseActive.paper_price_cover_by_kilo = checkAndResolveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true);
+                }
                 baseActive[bindFixedKey] = checkAndResolveRate(bindFixedKey, secKey, bindFixedPrior, true);
                 baseActive[bindVarKey] = checkAndResolveRate(bindVarKey, secKey, bindVarPrior, true);
                 if (p.isHardcover && p.blockBindingCode) {
@@ -232,7 +235,6 @@ class CalibrationReachabilityService {
                     baseActive[blockBindVarKey] = checkAndResolveRate(blockBindVarKey, secKey, blockVarPrior, true);
                 }
                 baseActive.paper_price_interior_by_kilo = checkAndResolveRate('paper_price_interior_by_kilo', p.paperTypeInterior, 1.252, true);
-                baseActive.paper_price_cover_by_kilo = checkAndResolveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true);
 
                 if (p.laminationType) {
                     baseActive.lam_fixed = checkAndResolveRate('lam_fixed', p.laminationType, 6.0, true);
@@ -295,12 +297,14 @@ class CalibrationReachabilityService {
             const activeRateKeyToPath = {
                 [intFixedKey]: `${intFixedKey}.${sigKey}`,
                 [intVarKey]: `${intVarKey}.${sigKey}`,
-                cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
-                cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+                ...(p.isSelfCover ? {} : {
+                    cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
+                    cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+                    paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+                }),
                 [bindFixedKey]: `${bindFixedKey}.${secKey}`,
                 [bindVarKey]: `${bindVarKey}.${secKey}`,
-                paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`,
-                paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+                paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`
             };
             if (p.laminationType) {
                 activeRateKeyToPath.lam_fixed = `lam_fixed.${p.laminationType}`;

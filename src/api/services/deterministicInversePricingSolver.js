@@ -346,12 +346,14 @@ class DeterministicInversePricingSolver {
         const baseActive = {
             [intFixedKey]: resolveActiveRate(intFixedKey, sigKey, 80.31, true),
             [intVarKey]: resolveActiveRate(intVarKey, sigKey, 8.12, true),
-            cover_fixed_by_colours: resolveActiveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true),
-            cover_var_per_1000_by_colours: resolveActiveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true),
+            ...(p.isSelfCover ? {} : {
+                cover_fixed_by_colours: resolveActiveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true),
+                cover_var_per_1000_by_colours: resolveActiveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true),
+                paper_price_cover_by_kilo: resolveActiveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true)
+            }),
             [bindFixedKey]: resolveActiveRate(bindFixedKey, secKey, bindFixedPrior, true),
             [bindVarKey]: resolveActiveRate(bindVarKey, secKey, bindVarPrior, true),
-            paper_price_interior_by_kilo: resolveActiveRate('paper_price_interior_by_kilo', p.paperTypeInterior, 1.252, true),
-            paper_price_cover_by_kilo: resolveActiveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true)
+            paper_price_interior_by_kilo: resolveActiveRate('paper_price_interior_by_kilo', p.paperTypeInterior, 1.252, true)
         };
 
         if (blockBindFixedKey) {
@@ -403,12 +405,14 @@ class DeterministicInversePricingSolver {
         const activeRateKeyToPath = {
             [intFixedKey]: `${intFixedKey}.${sigKey}`,
             [intVarKey]: `${intVarKey}.${sigKey}`,
-            cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
-            cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+            ...(p.isSelfCover ? {} : {
+                cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
+                cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+                paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+            }),
             [bindFixedKey]: `${bindFixedKey}.${secKey}`,
             [bindVarKey]: `${bindVarKey}.${secKey}`,
-            paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`,
-            paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+            paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`
         };
         if (blockBindFixedKey) {
             activeRateKeyToPath[blockBindFixedKey] = `${blockBindFixedKey}.${secKey}`;
@@ -767,12 +771,14 @@ class DeterministicInversePricingSolver {
         const baseActive = {
             [intFixedKey]: resolveActiveRate(intFixedKey, sigKey, 80.31, true),
             [intVarKey]: resolveActiveRate(intVarKey, sigKey, 8.12, true),
-            cover_fixed_by_colours: resolveActiveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true),
-            cover_var_per_1000_by_colours: resolveActiveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true),
+            ...(p.isSelfCover ? {} : {
+                cover_fixed_by_colours: resolveActiveRate('cover_fixed_by_colours', p.coverColorKey, 40.0, true),
+                cover_var_per_1000_by_colours: resolveActiveRate('cover_var_per_1000_by_colours', p.coverColorKey, 800.0, true),
+                paper_price_cover_by_kilo: resolveActiveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true)
+            }),
             [bindFixedKey]: resolveActiveRate(bindFixedKey, secKey, bindFixedPrior, true),
             [bindVarKey]: resolveActiveRate(bindVarKey, secKey, bindVarPrior, true),
-            paper_price_interior_by_kilo: resolveActiveRate('paper_price_interior_by_kilo', p.paperTypeInterior, 1.252, true),
-            paper_price_cover_by_kilo: resolveActiveRate('paper_price_cover_by_kilo', p.paperTypeCover, 2.515, true)
+            paper_price_interior_by_kilo: resolveActiveRate('paper_price_interior_by_kilo', p.paperTypeInterior, 1.252, true)
         };
 
         if (blockBindFixedKey) {
@@ -819,12 +825,14 @@ class DeterministicInversePricingSolver {
         const activeRateKeyToPath = {
             [intFixedKey]: `${intFixedKey}.${sigKey}`,
             [intVarKey]: `${intVarKey}.${sigKey}`,
-            cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
-            cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+            ...(p.isSelfCover ? {} : {
+                cover_fixed_by_colours: `cover_fixed_by_colours.${p.coverColorKey}`,
+                cover_var_per_1000_by_colours: `cover_var_per_1000_by_colours.${p.coverColorKey}`,
+                paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+            }),
             [bindFixedKey]: `${bindFixedKey}.${secKey}`,
             [bindVarKey]: `${bindVarKey}.${secKey}`,
-            paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`,
-            paper_price_cover_by_kilo: `paper_price_cover_by_kilo.${p.paperTypeCover}`
+            paper_price_interior_by_kilo: `paper_price_interior_by_kilo.${p.paperTypeInterior}`
         };
         if (blockBindFixedKey) {
             activeRateKeyToPath[blockBindFixedKey] = `${blockBindFixedKey}.${secKey}`;

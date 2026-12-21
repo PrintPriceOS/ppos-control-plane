@@ -103,6 +103,28 @@ class PrinthouseQuotePreviewService {
                 const parsedSig = typeof node.signatures === 'string' ? JSON.parse(node.signatures) : node.signatures;
                 if (Array.isArray(parsedSig) && parsedSig.length > 0) signatures = parsedSig;
             } catch (e) { /* use defaults */ }
+        } else {
+            // Prefer signature sizes that actually have calibrated non-zero rates AND divide interior_pages cleanly,
+            // ONLY when the bucket has no explicit zero-rated signature entries (so explicit 0s still trigger incomplete-rate gates).
+            const reqPrintMode = { '4/4': 'full', '2/2': 'two', '1/1': 'one' }[String(jobSpec.interior_print || '1/1').trim()];
+            const reqPages = parseInt(jobSpec.interior_pages, 10) || 0;
+            if (reqPrintMode && reqPages > 0) {
+                const bucket = ratesSnapshot[`interior_${reqPrintMode}_colour_fixed`];
+                if (bucket && typeof bucket === 'object') {
+                    const entries = Object.entries(bucket).filter(([k]) => /^(\d+)p$/.test(k));
+                    const hasExplicitZero = entries.some(([, v]) => Number(v) === 0);
+                    if (!hasExplicitZero) {
+                        const calibratedSigs = entries
+                            .filter(([, v]) => Number(v) > 0)
+                            .map(([k]) => parseInt(k, 10))
+                            .filter(s => reqPages % s === 0)
+                            .sort((a, b) => a - b);
+                        if (calibratedSigs.length > 0) {
+                            signatures = calibratedSigs;
+                        }
+                    }
+                }
+            }
         }
 
         // 4. Validate Requested Job against Capability Limits
