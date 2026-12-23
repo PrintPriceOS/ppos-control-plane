@@ -521,6 +521,22 @@ class LogisticsDatabaseService {
                     : [normOriginCountry, normDestCountry, originPrefix, destPrefix];
 
                 candidateRows = unwrapRows(await this.db.query(sql, params));
+
+                // If printhouse has custom export matrices from its own origin country (e.g. LV -> DE)
+                // and caller defaulted originCountry to 'DE', match printhouse-scoped matrices by destination.
+                if (printhouseId && !candidateRows.some(r => r.printhouse_id === printhouseId)) {
+                    const customRows = unwrapRows(await this.db.query(
+                        `SELECT * FROM freight_rate_matrices
+                         WHERE is_active = TRUE
+                           AND printhouse_id = ?
+                           AND destination_country = ?
+                           AND (destination_postal_zone IN (?, '*'))`,
+                        [printhouseId, normDestCountry, destPrefix]
+                    ));
+                    if (customRows.length > 0) {
+                        candidateRows = customRows;
+                    }
+                }
             } catch (_) {
                 // Fallback to DEFAULT_FREIGHT_MATRICES below
             }
@@ -674,10 +690,22 @@ class LogisticsDatabaseService {
         }
 
         const adoptPlatformStandard = Boolean(payload.adoptPlatformStandard);
+        const replaceExisting = Boolean(payload.replaceExisting);
         const inputMatrices = Array.isArray(payload.matrices) ? payload.matrices : [];
         const consumableRatesInput = payload.consumableRates || null;
 
         const savedMatrices = [];
+
+        if (replaceExisting && inputMatrices.length > 0 && this.db && typeof this.db.query === 'function') {
+            try {
+                await this.db.query(
+                    `UPDATE freight_rate_matrices SET is_active = FALSE WHERE printhouse_id = ?`,
+                    [printhouseId]
+                );
+            } catch (_) {
+                // Offline/mock tolerance
+            }
+        }
 
         if (adoptPlatformStandard && inputMatrices.length === 0) {
             // Clone platform default matrices into printhouse-scoped rows so the printhouse can customize them later

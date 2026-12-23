@@ -317,7 +317,8 @@ function createLogisticsRouter(options = {}) {
 
             const parsed = await parseFreightMatrixFile(req.file.buffer, req.file.originalname);
             const result = await logisticsService.upsertPrinthouseFreightMatrices(printhouseId, {
-                matrices: parsed.matrices
+                matrices: parsed.matrices,
+                replaceExisting: true
             });
 
             return res.json({

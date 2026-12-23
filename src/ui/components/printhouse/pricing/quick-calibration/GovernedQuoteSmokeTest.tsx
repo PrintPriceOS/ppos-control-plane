@@ -103,7 +103,30 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
             .then(r => (r.ok ? r.json() : null))
             .then(data => {
                 if (!cancelled && data && Array.isArray(data.materials)) {
-                    setPrinthouseMaterials(data.materials.slice(0, 100));
+                    // Filter out malformed/fragment PDF rows (e.g. "... 115g", "0310 230g", "104my 130g", "70x... 300g")
+                    // and deduplicate by clean brand name + gsm
+                    const seen = new Set<string>();
+                    const cleaned: Array<{ id: string; material_name: string; substrate_class?: string; gsm?: number }> = [];
+                    for (const m of data.materials) {
+                        const rawName = String(m?.material_name || '').trim();
+                        if (!rawName || rawName.length < 3) continue;
+                        if (/^(\.{2,}|\d+([.,]\d+)?\s*(my|µm|um|g|gsm|mm|cm|x|\s|$))/i.test(rawName)) continue;
+                        if (/^\d{2,5}\s+\d{2,3}g$/i.test(rawName)) continue;
+                        if (/^[^a-zA-ZÀ-ÿ]+$/.test(rawName)) continue;
+                        // Strip redundant sheet dimensions like "88x59", "63x88", "64x73 cm", "FSC" for cleaner paper selection
+                        const displayName = rawName
+                            .replace(/\b\d{2,3}\s*[x×]\s*\d{2,3}(?:\s*cm)?\b/gi, '')
+                            .replace(/\bFSC\b/gi, '')
+                            .replace(/\s{2,}/g, ' ')
+                            .trim();
+                        if (displayName.length < 3) continue;
+                        const dedupKey = `${displayName.toLowerCase()}|${m.gsm || ''}`;
+                        if (seen.has(dedupKey)) continue;
+                        seen.add(dedupKey);
+                        cleaned.push({ ...m, material_name: displayName });
+                        if (cleaned.length >= 60) break;
+                    }
+                    setPrinthouseMaterials(cleaned);
                 }
             })
             .catch(() => {});
@@ -124,10 +147,20 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
 
     // List of active configured destinations for this printhouse node
     const [availableDestinations, setAvailableDestinations] = useState<Array<{ code: string; name: string; regionName?: string }>>([
-        { code: 'ES', name: 'Spain', regionName: 'Domestic' },
         { code: 'DE', name: 'Germany', regionName: 'European Union' },
+        { code: 'AT', name: 'Austria', regionName: 'European Union' },
+        { code: 'CH', name: 'Switzerland', regionName: 'Europe (Non-EU)' },
         { code: 'FR', name: 'France', regionName: 'European Union' },
+        { code: 'NL', name: 'Netherlands', regionName: 'European Union' },
+        { code: 'BE', name: 'Belgium', regionName: 'European Union' },
+        { code: 'ES', name: 'Spain', regionName: 'European Union' },
         { code: 'IT', name: 'Italy', regionName: 'European Union' },
+        { code: 'DK', name: 'Denmark', regionName: 'European Union' },
+        { code: 'SE', name: 'Sweden', regionName: 'European Union' },
+        { code: 'NO', name: 'Norway', regionName: 'Europe (Non-EU)' },
+        { code: 'FI', name: 'Finland', regionName: 'European Union' },
+        { code: 'PL', name: 'Poland', regionName: 'European Union' },
+        { code: 'CZ', name: 'Czechia', regionName: 'European Union' },
         { code: 'PT', name: 'Portugal', regionName: 'European Union' },
         { code: 'GB', name: 'United Kingdom', regionName: 'Europe (Non-EU)' },
         { code: 'TR', name: 'Turkey', regionName: 'Eurasia' }

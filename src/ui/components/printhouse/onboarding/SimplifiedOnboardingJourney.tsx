@@ -1713,74 +1713,139 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                 </div>
             )}
 
-            {/* ── STEP 4: Comparar cálculos ── */}
+            {/* ── STEP 4: Comparar cálculos / Test Calculator ── */}
             {currentStep === 4 && (
                 <div className="space-y-4">
-                    <CalculationComparisonView
-                        spec={{
-                            ...currentOffer,
-                            selectedVariantId: selectedVariantId ?? currentOffer.selectedVariantId ?? null
-                        }}
-                        originalPrice={comparisonData.originalPrice}
-                        enginePrice={comparisonData.enginePrice}
-                        difference={comparisonData.difference}
-                        residual={comparisonData.residual}
-                        hasEquivalentBreakdown={comparisonData.hasEquivalentBreakdown}
-                        incompleteComparisonReason={comparisonData.incompleteComparisonReason || undefined}
-                        supportedParameters={comparisonData.supportedParameters}
-                        coverageGaps={comparisonData.coverageGaps}
-                        isCalculated={comparisonData.isCalculated}
-                        calculationError={comparisonData.calculationError}
-                        missingFields={comparisonData.missingFields}
-                        onQuickFixSpec={(patch) => {
-                            invalidateCalculation();
-                            const updated = {
-                                ...currentOfferRef.current,
-                                ...patch
-                            };
-                            currentOfferRef.current = updated;
-                            setCurrentOffer(updated);
-                            handleRunSolver(updated);
-                        }}
-                        onRunSolver={() => handleRunSolver(currentOfferRef.current)}
-                        isCalculating={calculatingSolver}
-                        onProceedToAcceptance={() => setCurrentStep(5)}
-                        onBackToReview={isGuidedMode && Boolean(uploadedFileName) ? undefined : () => setCurrentStep(3)}
-                    />
+                    {isGuidedMode ? (
+                        <>
+                            {/* Guided Mode Stage 3: Show the Live Counter-Check Calculator FIRST and directly */}
+                            <GovernedQuoteSmokeTest
+                                key={`step4-smoke-${selectedFamilyId}-${currentOffer.quoteRef || 'none'}`}
+                                printerNodeId={printerNodeId}
+                                printerNodeName={printerNodeName}
+                                initialSpec={buildSmokeTestInitialSpec()}
+                            />
 
-                    {/* Immediate Live Counter-Check Calculator on Step 4 (no Accept required first!) */}
-                    <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xs">
-                        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div className="space-y-0.5">
-                                <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
-                                    <Calculator size={14} className="text-[#dc0000]" />
-                                    <span>{t('accept.counterCheckTitle')}</span>
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                                    {t('accept.counterCheckDesc')}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                data-testid="step4-toggle-counter-check-btn"
-                                onClick={() => setShowCounterCheckCalculator(prev => !prev)}
-                                className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
+                            {/* Compact collapsible Calibration Comparison & Rate Proposal Acceptance */}
+                            <details
+                                open={Boolean(comparisonData.calculationError)}
+                                className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xs"
                             >
-                                <Calculator size={13} />
-                                <span>{showCounterCheckCalculator ? t('accept.counterCheckHideBtn') : t('accept.counterCheckOpenBtn')}</span>
-                            </button>
-                        </div>
-                        {showCounterCheckCalculator && (
-                            <div className="border-t border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30">
-                                <GovernedQuoteSmokeTest
-                                    key={`step4-smoke-${selectedFamilyId}-${currentOffer.quoteRef || 'none'}`}
-                                    printerNodeId={printerNodeId}
-                                    printerNodeName={printerNodeName}
-                                    initialSpec={buildSmokeTestInitialSpec()}
-                                />
+                                <summary className="px-4 py-3 text-xs font-bold text-zinc-700 dark:text-zinc-300 cursor-pointer select-none flex items-center justify-between hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors">
+                                    <span>
+                                        {t('wizard.step4') || 'Berechnungsvergleich & Tarifannahme'}
+                                        {comparisonData.isCalculated && comparisonData.enginePrice !== null
+                                            ? ` (${comparisonData.originalPrice?.toFixed(2) ?? '—'} € vs ${comparisonData.enginePrice.toFixed(2)} €)`
+                                            : ''}
+                                    </span>
+                                    <span className="text-[11px] font-medium text-zinc-500">
+                                        {t('comparison.detailsToggle') || 'Details'}
+                                    </span>
+                                </summary>
+                                <div className="p-4 border-t border-zinc-200 dark:border-zinc-800">
+                                    <CalculationComparisonView
+                                        spec={{
+                                            ...currentOffer,
+                                            selectedVariantId: selectedVariantId ?? currentOffer.selectedVariantId ?? null
+                                        }}
+                                        originalPrice={comparisonData.originalPrice}
+                                        enginePrice={comparisonData.enginePrice}
+                                        difference={comparisonData.difference}
+                                        residual={comparisonData.residual}
+                                        hasEquivalentBreakdown={comparisonData.hasEquivalentBreakdown}
+                                        incompleteComparisonReason={comparisonData.incompleteComparisonReason || undefined}
+                                        supportedParameters={comparisonData.supportedParameters}
+                                        coverageGaps={comparisonData.coverageGaps}
+                                        isCalculated={comparisonData.isCalculated}
+                                        calculationError={comparisonData.calculationError}
+                                        missingFields={comparisonData.missingFields}
+                                        onQuickFixSpec={(patch) => {
+                                            invalidateCalculation();
+                                            const updated = {
+                                                ...currentOfferRef.current,
+                                                ...patch
+                                            };
+                                            currentOfferRef.current = updated;
+                                            setCurrentOffer(updated);
+                                            handleRunSolver(updated);
+                                        }}
+                                        onRunSolver={() => handleRunSolver(currentOfferRef.current)}
+                                        isCalculating={calculatingSolver}
+                                        onProceedToAcceptance={() => setCurrentStep(5)}
+                                        onBackToReview={undefined}
+                                    />
+                                </div>
+                            </details>
+                        </>
+                    ) : (
+                        <>
+                            <CalculationComparisonView
+                                spec={{
+                                    ...currentOffer,
+                                    selectedVariantId: selectedVariantId ?? currentOffer.selectedVariantId ?? null
+                                }}
+                                originalPrice={comparisonData.originalPrice}
+                                enginePrice={comparisonData.enginePrice}
+                                difference={comparisonData.difference}
+                                residual={comparisonData.residual}
+                                hasEquivalentBreakdown={comparisonData.hasEquivalentBreakdown}
+                                incompleteComparisonReason={comparisonData.incompleteComparisonReason || undefined}
+                                supportedParameters={comparisonData.supportedParameters}
+                                coverageGaps={comparisonData.coverageGaps}
+                                isCalculated={comparisonData.isCalculated}
+                                calculationError={comparisonData.calculationError}
+                                missingFields={comparisonData.missingFields}
+                                onQuickFixSpec={(patch) => {
+                                    invalidateCalculation();
+                                    const updated = {
+                                        ...currentOfferRef.current,
+                                        ...patch
+                                    };
+                                    currentOfferRef.current = updated;
+                                    setCurrentOffer(updated);
+                                    handleRunSolver(updated);
+                                }}
+                                onRunSolver={() => handleRunSolver(currentOfferRef.current)}
+                                isCalculating={calculatingSolver}
+                                onProceedToAcceptance={() => setCurrentStep(5)}
+                                onBackToReview={() => setCurrentStep(3)}
+                            />
+
+                            {/* Immediate Live Counter-Check Calculator on Step 4 (no Accept required first!) */}
+                            <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden shadow-2xs">
+                                <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <div className="space-y-0.5">
+                                        <div className="text-xs font-bold text-zinc-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                            <Calculator size={14} className="text-[#dc0000]" />
+                                            <span>{t('accept.counterCheckTitle')}</span>
+                                        </div>
+                                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                            {t('accept.counterCheckDesc')}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        data-testid="step4-toggle-counter-check-btn"
+                                        onClick={() => setShowCounterCheckCalculator(prev => !prev)}
+                                        className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
+                                    >
+                                        <Calculator size={13} />
+                                        <span>{showCounterCheckCalculator ? t('accept.counterCheckHideBtn') : t('accept.counterCheckOpenBtn')}</span>
+                                    </button>
+                                </div>
+                                {showCounterCheckCalculator && (
+                                    <div className="border-t border-zinc-200 dark:border-zinc-800 p-4 bg-zinc-50/50 dark:bg-zinc-950/30">
+                                        <GovernedQuoteSmokeTest
+                                            key={`step4-smoke-${selectedFamilyId}-${currentOffer.quoteRef || 'none'}`}
+                                            printerNodeId={printerNodeId}
+                                            printerNodeName={printerNodeName}
+                                            initialSpec={buildSmokeTestInitialSpec()}
+                                        />
+                                    </div>
+                                )}
                             </div>
-                        )}
-                    </div>
+                        </>
+                    )}
                 </div>
             )}
 

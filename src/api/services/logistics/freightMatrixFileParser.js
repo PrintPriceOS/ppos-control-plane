@@ -16,35 +16,38 @@ const ISO2_COUNTRIES = new Set([
 ]);
 
 const COUNTRY_NAME_TO_ISO2 = {
-    germany: 'DE', deutschland: 'DE', alemania: 'DE',
-    austria: 'AT', oesterreich: 'AT', österreich: 'AT',
-    switzerland: 'CH', schweiz: 'CH', suiza: 'CH',
-    france: 'FR', frankreich: 'FR', francia: 'FR',
-    spain: 'ES', spanien: 'ES', españa: 'ES', espana: 'ES',
-    italy: 'IT', italien: 'IT', italia: 'IT',
-    netherlands: 'NL', niederlande: 'NL', holland: 'NL',
-    belgium: 'BE', belgien: 'BE', bélgica: 'BE',
-    poland: 'PL', polen: 'PL', polonia: 'PL',
-    denmark: 'DK', dänemark: 'DK',
-    sweden: 'SE', schweden: 'SE',
-    norway: 'NO', norwegen: 'NO',
-    finland: 'FI', finnland: 'FI',
-    latvia: 'LV', lettland: 'LV',
-    lithuania: 'LT', litauen: 'LT',
-    estonia: 'EE', estland: 'EE',
-    portugal: 'PT',
-    czech: 'CZ', tschechien: 'CZ',
-    uk: 'GB', 'united kingdom': 'GB', großbritannien: 'GB'
+    germany: 'DE', deutschland: 'DE', alemania: 'DE', 'vācija': 'DE', vacija: 'DE', 'vāciju': 'DE', vaciju: 'DE',
+    austria: 'AT', oesterreich: 'AT', 'österreich': 'AT', austrija: 'AT', austriju: 'AT',
+    switzerland: 'CH', schweiz: 'CH', suiza: 'CH', 'šveice': 'CH', sveice: 'CH', 'šveici': 'CH',
+    france: 'FR', frankreich: 'FR', francia: 'FR', francija: 'FR', franciju: 'FR',
+    spain: 'ES', spanien: 'ES', 'españa': 'ES', espana: 'ES', 'spānija': 'ES', spanija: 'ES',
+    italy: 'IT', italien: 'IT', italia: 'IT', 'itālija': 'IT', italija: 'IT', 'itāliju': 'IT',
+    netherlands: 'NL', niederlande: 'NL', holland: 'NL', 'nīderlande': 'NL', niderlande: 'NL', 'nīderlandi': 'NL',
+    belgium: 'BE', belgien: 'BE', 'bélgica': 'BE', 'beļģija': 'BE', belgija: 'BE', 'beļģiju': 'BE',
+    poland: 'PL', polen: 'PL', polonia: 'PL', polija: 'PL', poliju: 'PL',
+    denmark: 'DK', 'dänemark': 'DK', 'dānija': 'DK', danija: 'DK', 'dāniju': 'DK',
+    sweden: 'SE', schweden: 'SE', zviedrija: 'SE', zviedriju: 'SE',
+    norway: 'NO', norwegen: 'NO', 'norvēģija': 'NO', norvegija: 'NO', 'norvēģiju': 'NO',
+    finland: 'FI', finnland: 'FI', somija: 'FI', somiju: 'FI',
+    latvia: 'LV', lettland: 'LV', latvija: 'LV',
+    lithuania: 'LT', litauen: 'LT', lietuva: 'LT',
+    estonia: 'EE', estland: 'EE', igaunija: 'EE',
+    portugal: 'PT', portugale: 'PT',
+    czech: 'CZ', tschechien: 'CZ', 'čehija': 'CZ', cehija: 'CZ', 'čehiju': 'CZ',
+    uk: 'GB', 'united kingdom': 'GB', 'großbritannien': 'GB', 'lielbritānija': 'GB', lielbritanija: 'GB'
 };
 
-function normalizeCountryCode(raw) {
+function normalizeCountryCode(raw, { strictIsoCase = false } = {}) {
     if (!raw) return null;
     const cleaned = String(raw).trim();
     const upper = cleaned.toUpperCase();
-    if (ISO2_COUNTRIES.has(upper)) return upper === 'UK' ? 'GB' : upper;
+    // Avoid matching lowercase common words like "no" (Latvian/Spanish/English) or "de" (Spanish/French) in free-text PDFs
+    if (ISO2_COUNTRIES.has(upper) && (!strictIsoCase || cleaned === upper)) {
+        return upper === 'UK' ? 'GB' : upper;
+    }
     const lower = cleaned.toLowerCase();
     for (const [name, code] of Object.entries(COUNTRY_NAME_TO_ISO2)) {
-        if (lower === name || lower.includes(name)) return code;
+        if (lower === name || (name.length >= 4 && lower.includes(name))) return code;
     }
     return null;
 }
@@ -142,7 +145,7 @@ function parseFreightPdfText(combinedText) {
         let country = null;
         const tokens = line.split(/[\s,;|:\-]+/).filter(Boolean);
         for (const tok of tokens) {
-            const c = normalizeCountryCode(tok);
+            const c = normalizeCountryCode(tok, { strictIsoCase: true });
             if (c) {
                 country = c;
                 break;
@@ -169,6 +172,154 @@ function parseFreightPdfText(combinedText) {
 }
 
 /**
+ * Parses multi-page European export freight PDFs (e.g. Dardedze export price lists)
+ * where each page represents a destination country with stepped Euro-pallet rows
+ * (`1 epll 700KG 244 € 252 € 288 € ...` or `1 pll 700kg 60€ 75€`).
+ * Total shipment prices for N pallets are converted to `ratePerPalletEur = total / N`
+ * so `N * ratePerPalletEur === total` in `PER_PALLET_STEPPED` mode.
+ */
+function parsePageBasedFreightPdf(pages, combinedText = '') {
+    if (!Array.isArray(pages) || pages.length === 0) return [];
+    const isLatvianDoc = /cenr[aā]dis|exporta\s+valsts|darba\s+dienas|dardedze|lo[gģ]istikas/i.test(combinedText);
+    const defaultOrigin = isLatvianDoc ? 'LV' : 'DE';
+    const byDest = new Map();
+
+    const detectPageCountry = (text) => {
+        const lower = text.toLowerCase();
+        // Priority 1: Explicit export title ("CENRĀDIS EXPORTAM UZ VĀCIJU", "Exporta valsts: Vācija")
+        const titleMatch = lower.match(/(?:exportam\s+uz|exporta\s+valsts\s*:?)\s*([a-zāčēģīķļņšūžäöüß]+)/i);
+        if (titleMatch) {
+            const c = normalizeCountryCode(titleMatch[1], { strictIsoCase: true });
+            if (c) return c;
+        }
+        // Priority 2: Country name anywhere on the page (ordered by specificity, >= 4 chars)
+        for (const [name, code] of Object.entries(COUNTRY_NAME_TO_ISO2)) {
+            if (name.length >= 4 && lower.includes(name)) return code;
+        }
+        if (/\bdk\s*1\b|\bdk\s*5xxx/i.test(lower)) return 'DK';
+        if (/\boslo\b/i.test(lower)) return 'NO';
+        return null;
+    };
+
+    const detectPageCarrier = (text) => {
+        // Ignore DHL parcel sub-table at the bottom when a pallet carrier is present
+        const palletCarriers = [
+            /ace\s*\/\s*goellner\s*\/\s*baltic\s*express/i,
+            /baltic\s*expres[s]?[^\r\n]{0,40}/i,
+            /hrx\s*\/\s*dsv(?:\s*\/\s*rts(?:\s*\/\s*img)?)?/i,
+            /ace\s*\/\s*schenker/i,
+            /\b(dachser|db\s*schenker|schenker|raben|goellner|hellmann|delamode|kuehne|dsv|geodis|hrx|ace)\b/i
+        ];
+        for (const rx of palletCarriers) {
+            const m = text.match(rx);
+            if (m) return m[0].replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 48);
+        }
+        return isLatvianDoc ? 'CUSTOM EXPORT' : 'CUSTOM';
+    };
+
+    const detectTransitDays = (text) => {
+        const matches = [...text.matchAll(/(\d+)\s*[-–]\s*(\d+)\s*(?:darba\s+dienas|d\.d\.|dd|work(?:ing)?\s*days|werktage|d[ií]as)/gi)];
+        // Prefer pallet transit windows (>= 3 days max) over DHL express parcel "1-2 darba dienas"
+        let fallback = null;
+        for (const m of matches) {
+            const a = parseInt(m[1], 10);
+            const b = parseInt(m[2], 10);
+            if (a >= 1 && b >= a && b <= 30) {
+                if (b >= 3 && a >= 2) return { min: a, max: b };
+                if (!fallback) fallback = { min: a, max: b };
+            }
+        }
+        return fallback || { min: 3, max: 6 };
+    };
+
+    for (const page of pages) {
+        const text = String(page?.text || '');
+        if (!text.trim()) continue;
+        const destCountry = detectPageCountry(text);
+        if (!destCountry) continue;
+
+        const lines = text.split(/\r?\n|\t/).map(l => l.replace(/\u00A0/g, ' ').trim()).filter(Boolean);
+        const tiersMap = new Map();
+
+        for (const line of lines) {
+            const palletMatch = line.match(/^(\d{1,2})\s*e?pll\b/i);
+            if (!palletMatch) continue;
+            const palletCount = parseInt(palletMatch[1], 10);
+            if (!Number.isInteger(palletCount) || palletCount < 1 || palletCount > 33) continue;
+
+            // Strip leading pallet count, LDM (e.g. "0,40"), and weight (e.g. "700KG", ">700kg", "1400 kg")
+            let rest = line.slice(palletMatch[0].length)
+                .replace(/\b\d+[.,]\d{2}\b(?=\s+\d+\s*kg)/gi, ' ')
+                .replace(/[<>]?\s*\d+(?:[.,]\d+)?\s*kg\b/gi, ' ');
+
+            // Extract EUR price values (prefer tokens with €; fallback to numbers >= 40)
+            const euroMatches = [...rest.matchAll(/(?:€\s*(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)|(\d{1,3}(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*€)/g)];
+            let prices = [];
+            if (euroMatches.length > 0) {
+                for (const em of euroMatches) {
+                    const rawNum = em[1] || em[2];
+                    // Handle thousand-separator commas like "1,130" or "1,050.50"
+                    const cleaned = /^\d{1,2},\d{3}(?:\.\d+)?$/.test(rawNum)
+                        ? rawNum.replace(/,/g, '')
+                        : rawNum;
+                    const p = parseNumeric(cleaned);
+                    if (p !== null && p >= 25 && p <= 15000) prices.push(p);
+                }
+            } else {
+                const numMatches = [...rest.matchAll(/\b(\d{2,5}(?:[.,]\d{1,2})?)\b/g)];
+                for (const nm of numMatches) {
+                    const p = parseNumeric(nm[1]);
+                    if (p !== null && p >= 40 && p <= 15000) prices.push(p);
+                }
+            }
+
+            if (prices.length === 0) continue;
+            prices.sort((a, b) => a - b);
+            const medianTotalEur = prices[Math.floor(prices.length / 2)];
+            const ratePerPalletEur = Number((medianTotalEur / palletCount).toFixed(2));
+            if (ratePerPalletEur > 0 && !tiersMap.has(palletCount)) {
+                tiersMap.set(palletCount, {
+                    minPallets: palletCount,
+                    maxPallets: palletCount,
+                    ratePerPalletEur
+                });
+            }
+        }
+
+        if (tiersMap.size === 0) continue;
+
+        const carrierName = detectPageCarrier(text);
+        const transit = detectTransitDays(text);
+        const existing = byDest.get(destCountry);
+        if (!existing || tiersMap.size > existing.rateTiers.tiers.length) {
+            const sortedTiers = Array.from(tiersMap.values()).sort((a, b) => a.minPallets - b.minPallets);
+            // Extend highest tier up to 33 pallets so larger orders still resolve cleanly
+            if (sortedTiers.length > 0 && sortedTiers[sortedTiers.length - 1].maxPallets < 33) {
+                sortedTiers[sortedTiers.length - 1] = {
+                    ...sortedTiers[sortedTiers.length - 1],
+                    maxPallets: 33
+                };
+            }
+            byDest.set(destCountry, {
+                originCountry: defaultOrigin,
+                originPostalZone: '*',
+                destinationCountry: destCountry,
+                destinationPostalZone: '*',
+                carrierName,
+                transitDaysMin: transit.min,
+                transitDaysMax: transit.max,
+                pricingMode: 'PER_PALLET_STEPPED',
+                fuelSurchargePercent: 0,
+                tailLiftSurchargeEur: 0,
+                rateTiers: { tiers: sortedTiers }
+            });
+        }
+    }
+
+    return Array.from(byDest.values());
+}
+
+/**
  * Parses a CSV, XLSX, ODS, or PDF buffer into canonical freight matrix objects
  * ready for logisticsDatabaseService.upsertPrinthouseFreightMatrices().
  */
@@ -190,6 +341,13 @@ async function parseFreightMatrixFile(buffer, fileName = 'logistics.csv') {
             err.code = 'PDF_OCR_REQUIRED';
             err.statusCode = 422;
             throw err;
+        }
+        const pageMatrices = parsePageBasedFreightPdf(extraction.pages, extraction.combinedText);
+        if (pageMatrices.length > 0) {
+            return {
+                format,
+                matrices: pageMatrices
+            };
         }
         sheet = parseFreightPdfText(extraction.combinedText);
     } else {
