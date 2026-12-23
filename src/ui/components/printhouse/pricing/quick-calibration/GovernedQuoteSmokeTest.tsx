@@ -393,12 +393,14 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
                     <div className="flex items-center gap-1.5">
                         <select
                             id="select-cover-print"
-                            value={spec.cover_print || '4/0'}
+                            value={spec.binding_method === 'hardcover' && spec.cover_print === '4/4' ? '4/0' : (spec.cover_print || '4/0')}
                             onChange={e => updateSpecField('cover_print', e.target.value)}
                             className="w-1/2 px-2 py-2 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-white font-medium focus:ring-2 focus:ring-[#dc0000]/20 focus:outline-none"
                         >
                             <option value="4/0">{t('pricing.smoke.coverPrint.4_0') || '4/0 Front'}</option>
-                            <option value="4/4">{t('pricing.smoke.coverPrint.4_4') || '4/4 Both'}</option>
+                            {spec.binding_method !== 'hardcover' && (
+                                <option value="4/4">{t('pricing.smoke.coverPrint.4_4') || '4/4 Both'}</option>
+                            )}
                             <option value="1/0">{t('pricing.smoke.coverPrint.1_0') || '1/0 B&W'}</option>
                         </select>
                         <input
@@ -424,7 +426,13 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
                         <select
                             id="select-binding-method"
                             value={spec.binding_method || 'perfect bound'}
-                            onChange={e => updateSpecField('binding_method', e.target.value)}
+                            onChange={e => {
+                                const nextBinding = e.target.value;
+                                updateSpecField('binding_method', nextBinding);
+                                if (nextBinding === 'hardcover' && spec.cover_print === '4/4') {
+                                    updateSpecField('cover_print', '4/0');
+                                }
+                            }}
                             className="w-1/2 px-2 py-2 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-white font-medium focus:ring-2 focus:ring-[#dc0000]/20 focus:outline-none"
                         >
                             <option value="hardcover">{t('pricing.smoke.binding.hardcover') || 'Hardcover'}</option>

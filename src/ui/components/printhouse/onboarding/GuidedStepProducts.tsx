@@ -437,6 +437,17 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
                                         </p>
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                        {onAdoptStandardLogistics && (
+                                            <button
+                                                type="button"
+                                                data-testid="products-adopt-standard-logistics-btn"
+                                                disabled={uploadingLogistics}
+                                                onClick={onAdoptStandardLogistics}
+                                                className="px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:border-[#dc0000] hover:text-[#dc0000] text-zinc-800 dark:text-zinc-100 text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
+                                            >
+                                                {t('accept.logisticsAdoptBtn')}
+                                            </button>
+                                        )}
                                         {onUploadIndividualLogistics && (
                                             <>
                                                 <input
@@ -456,23 +467,12 @@ export const GuidedStepProducts: React.FC<GuidedStepProductsProps> = ({
                                                     data-testid="products-upload-individual-logistics-btn"
                                                     disabled={uploadingLogistics}
                                                     onClick={() => logisticsFileInputRef.current?.click()}
-                                                    className="px-3 py-2 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 hover:border-[#dc0000] hover:text-[#dc0000] text-zinc-800 dark:text-zinc-100 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                                                    className="px-3.5 py-2 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
                                                 >
                                                     <Upload size={13} />
                                                     <span>{uploadingLogistics ? t('accept.logisticsUploadingBtn') : t('accept.logisticsUploadBtn')}</span>
                                                 </button>
                                             </>
-                                        )}
-                                        {onAdoptStandardLogistics && (
-                                            <button
-                                                type="button"
-                                                data-testid="products-adopt-standard-logistics-btn"
-                                                disabled={uploadingLogistics}
-                                                onClick={onAdoptStandardLogistics}
-                                                className="px-3.5 py-2 rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold transition-colors shrink-0 cursor-pointer disabled:opacity-60"
-                                            >
-                                                {t('accept.logisticsAdoptBtn')}
-                                            </button>
                                         )}
                                     </div>
                                 </div>

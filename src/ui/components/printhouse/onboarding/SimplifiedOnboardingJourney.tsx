@@ -104,7 +104,13 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
 
     // ── Wizard Step (1..5) ──
     const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(() => {
-        if (initPricingForTarget?.step) return initPricingForTarget.step;
+        if (initPricingForTarget?.step) {
+            // In guided mode, skip legacy cached Step 3 for uploaded PDFs and land straight on Step 4 (Compare + Live Test Calculator)
+            if (isGuidedMode && initPricingForTarget.step === 3 && initPricingForTarget.entryMode === 'UPLOAD_PDF' && Boolean(initPricingForTarget.uploadedFileName) && initPricingForTarget.offer?.runs?.length > 0) {
+                return 4;
+            }
+            return initPricingForTarget.step;
+        }
         return initialStep;
     });
 
@@ -188,7 +194,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
     const uploadRequestIdRef = useRef<number>(0);
     const [calculatingSolver, setCalculatingSolver] = useState<boolean>(false);
     const [isSubmittingAcceptance, setIsSubmittingAcceptance] = useState<boolean>(false);
-    const [showCounterCheckCalculator, setShowCounterCheckCalculator] = useState<boolean>(false);
+    const [showCounterCheckCalculator, setShowCounterCheckCalculator] = useState<boolean>(true);
     const [uploadingLogistics, setUploadingLogistics] = useState<boolean>(false);
     const [logisticsFeedback, setLogisticsFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const logisticsFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1962,16 +1968,6 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                                 />
                                 <button
                                     type="button"
-                                    data-testid="onboarding-upload-individual-logistics-btn"
-                                    disabled={uploadingLogistics}
-                                    onClick={() => logisticsFileInputRef.current?.click()}
-                                    className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
-                                >
-                                    <Upload size={13} />
-                                    <span>{uploadingLogistics ? t('accept.logisticsUploadingBtn') : t('accept.logisticsUploadBtn')}</span>
-                                </button>
-                                <button
-                                    type="button"
                                     data-testid="onboarding-adopt-standard-logistics-btn"
                                     disabled={uploadingLogistics}
                                     onClick={async () => {
@@ -2000,9 +1996,19 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                                             // Non-blocking in offline preview
                                         }
                                     }}
-                                    className="px-3.5 py-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50"
+                                    className="px-3.5 py-2 border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 hover:border-[#dc0000] hover:text-[#dc0000] text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50"
                                 >
                                     {t('accept.logisticsAdoptBtn')}
+                                </button>
+                                <button
+                                    type="button"
+                                    data-testid="onboarding-upload-individual-logistics-btn"
+                                    disabled={uploadingLogistics}
+                                    onClick={() => logisticsFileInputRef.current?.click()}
+                                    className="px-3.5 py-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 hover:bg-[#dc0000] dark:hover:bg-[#dc0000] dark:hover:text-white text-xs font-bold rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-50 flex items-center gap-1.5"
+                                >
+                                    <Upload size={13} />
+                                    <span>{uploadingLogistics ? t('accept.logisticsUploadingBtn') : t('accept.logisticsUploadBtn')}</span>
                                 </button>
                             </div>
                         </div>

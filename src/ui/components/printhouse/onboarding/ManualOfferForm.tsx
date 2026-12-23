@@ -876,7 +876,7 @@ export const ManualOfferForm: React.FC<ManualOfferFormProps> = ({
                                     type="text"
                                     value={spec.coverColorFront || ''}
                                     onChange={(e) => updateField('coverColorFront', e.target.value)}
-                                    placeholder="Ej: 4/0 (Una cara), 4/4..."
+                                    placeholder={familyId === 'HARDCOVER' ? 'Ej: 4/0 (Una cara), 1/0' : 'Ej: 4/0 (Una cara), 4/4...'}
                                     className="w-full px-3 py-2 rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 text-zinc-900 dark:text-white font-medium"
                                 />
                             </div>

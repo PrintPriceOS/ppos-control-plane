@@ -343,8 +343,31 @@ class PrinthouseQuotePreviewService {
                     warnings.push(`Destination country '${deliveryCountry}' is configured in multiple active regions (${matchingRegions.map(r => r.name).join(', ')}).`);
                     estimatedDeliveryDays = matchingRegions[0].standardTransitDays || 2;
                 } else {
-                    shippingStatus = 'DESTINATION_NOT_IN_ACTIVE_SHIPPING_REGIONS';
-                    warnings.push(`Destination country '${deliveryCountry}' is not explicitly mapped in active shipping regions.`);
+                    // Fallback: check if the printhouse explicitly configured or adopted a freight matrix covering this destination
+                    let matchedFreightMatrix = null;
+                    try {
+                        const savedMatrices = await this.logisticsService.listPrinthouseFreightMatrices(node.id, {
+                            includePlatformDefaults: false
+                        });
+                        if (Array.isArray(savedMatrices) && savedMatrices.length > 0) {
+                            matchedFreightMatrix = savedMatrices.find(m =>
+                                m.isActive !== false && (
+                                    String(m.destinationCountry || '').toUpperCase() === deliveryCountry ||
+                                    String(m.destinationCountry || '').toUpperCase() === 'EU'
+                                )
+                            ) || null;
+                        }
+                    } catch (_) {
+                        // Ignore freight lookup failure
+                    }
+
+                    if (matchedFreightMatrix) {
+                        shippingStatus = 'CONFIGURED';
+                        estimatedDeliveryDays = matchedFreightMatrix.transitDaysMax || matchedFreightMatrix.transitDaysMin || 3;
+                    } else {
+                        shippingStatus = 'DESTINATION_NOT_IN_ACTIVE_SHIPPING_REGIONS';
+                        warnings.push(`Destination country '${deliveryCountry}' is not explicitly mapped in active shipping regions.`);
+                    }
                 }
             } catch (e) {
                 shippingStatus = 'SHIPPING_SERVICE_UNAVAILABLE';
