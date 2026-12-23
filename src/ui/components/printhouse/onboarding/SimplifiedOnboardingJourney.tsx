@@ -399,7 +399,15 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
         const targetDraft = familyDraftsRef.current[targetId];
         if (targetDraft) {
             setCurrentOffer(targetDraft.offer);
-            setCurrentStep(options?.stepOverride ?? targetDraft.step);
+            const resolvedStep = (
+                isGuidedMode &&
+                !options?.stepOverride &&
+                targetDraft.step === 3 &&
+                targetDraft.entryMode === 'UPLOAD_PDF' &&
+                Boolean(targetDraft.uploadedFileName) &&
+                targetDraft.offer?.runs?.length > 0
+            ) ? 4 : (options?.stepOverride ?? targetDraft.step);
+            setCurrentStep(resolvedStep);
             setSessionId(targetDraft.sessionId);
             setActiveRun(targetDraft.activeRun);
             setSelectedVariantId(targetDraft.selectedVariantId);
@@ -1257,8 +1265,9 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
 
     return (
         <div className="w-full max-w-[1440px] mx-auto space-y-5 animate-in fade-in duration-200">
-            {/* ── Stepper Navigation Bar: Full 5-step in standard mode vs Compact Contextual Substep in Guided Mode ── */}
+            {/* ── Stepper Navigation Bar: hidden in Guided Mode once an uploaded PDF is on Compare/Accept so there is zero misnavigation back to legacy steps ── */}
             {isGuidedMode ? (
+                (currentStep >= 4 && Boolean(uploadedFileName)) ? null : (
                 <div className="bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 px-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
@@ -1353,6 +1362,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                         </div>
                     )}
                 </div>
+                )
             ) : (
                 <div className="bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-2xs">
                     <div className="flex items-center gap-3 mb-3 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
@@ -1825,7 +1835,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                         onRunSolver={() => handleRunSolver(currentOfferRef.current)}
                         isCalculating={calculatingSolver}
                         onProceedToAcceptance={() => setCurrentStep(5)}
-                        onBackToReview={() => setCurrentStep(3)}
+                        onBackToReview={isGuidedMode && Boolean(uploadedFileName) ? undefined : () => setCurrentStep(3)}
                     />
 
                     {/* Immediate Live Counter-Check Calculator on Step 4 (no Accept required first!) */}

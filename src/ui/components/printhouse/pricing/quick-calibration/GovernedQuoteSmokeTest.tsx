@@ -13,6 +13,7 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { printhouseCalibrationApi, QuotePreviewResponse } from '../../../../lib/printhouseCalibrationApi';
+import { getAuthToken } from '../../../../lib/authStore';
 import { getCountryName } from '../../../../lib/countryCatalog';
 import { useLocale } from '../../../../i18n';
 import { 
@@ -88,6 +89,26 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
     const [userHasEdited, setUserHasEdited] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [printhouseMaterials, setPrinthouseMaterials] = useState<Array<{ id: string; material_name: string; substrate_class?: string; gsm?: number }>>([]);
+    const [selectedMaterialId, setSelectedMaterialId] = useState<string>('');
+
+    useEffect(() => {
+        if (!printerNodeId || typeof fetch !== 'function') return;
+        let cancelled = false;
+        const token = getAuthToken();
+        if (!token) return;
+        fetch(`/api/printhouse/onboarding/sites/${encodeURIComponent(printerNodeId)}/materials`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        })
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (!cancelled && data && Array.isArray(data.materials)) {
+                    setPrinthouseMaterials(data.materials.slice(0, 100));
+                }
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [printerNodeId]);
     const [quoteResult, setQuoteResult] = useState<QuotePreviewResponse | null>(null);
     const [showTrace, setShowTrace] = useState(false);
 
@@ -363,13 +384,50 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
                     <div className="flex items-center gap-1.5">
                         <select
                             id="select-paper-type"
-                            value={spec.paper_type_interior || 'offset'}
-                            onChange={e => updateSpecField('paper_type_interior', e.target.value)}
+                            value={selectedMaterialId ? `mat:${selectedMaterialId}` : (spec.paper_type_interior || 'offset')}
+                            onChange={e => {
+                                const val = e.target.value;
+                                if (val.startsWith('mat:')) {
+                                    const matId = val.slice(4);
+                                    const mat = printhouseMaterials.find(m => String(m.id) === matId);
+                                    if (mat) {
+                                        setSelectedMaterialId(matId);
+                                        const nameL = String(mat.material_name || '').toLowerCase();
+                                        const subL = String(mat.substrate_class || '').toLowerCase();
+                                        const mappedType = nameL.includes('munken')
+                                            ? 'munken'
+                                            : nameL.includes('lux') || nameL.includes('cream')
+                                                ? 'lux'
+                                                : (subL === 'coated' || /(?:silk|gloss|matt|bilderdruck|g-print|satin|magno)/.test(nameL))
+                                                    ? 'mc'
+                                                    : 'offset';
+                                        updateSpecField('paper_type_interior', mappedType);
+                                        if (mat.gsm && mat.gsm >= 40 && mat.gsm <= 400) {
+                                            updateSpecField('paper_weight_interior', Math.round(mat.gsm));
+                                        }
+                                    }
+                                } else {
+                                    setSelectedMaterialId('');
+                                    updateSpecField('paper_type_interior', val);
+                                }
+                            }}
                             className="w-2/3 px-2 py-2 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-white font-medium focus:ring-2 focus:ring-[#dc0000]/20 focus:outline-none"
                         >
-                            <option value="offset">{t('pricing.smoke.paper.offset') || 'Offset'}</option>
-                            <option value="mc">{t('pricing.smoke.paper.mc') || 'Coated MC'}</option>
-                            <option value="munken">{t('pricing.smoke.paper.munken') || 'Munken'}</option>
+                            <optgroup label={t('pricing.smoke.paper.standardGroup') || 'Standard Paper Types'}>
+                                <option value="offset">{t('pricing.smoke.paper.offset') || 'Offset / Uncoated'}</option>
+                                <option value="mc">{t('pricing.smoke.paper.mc') || 'Coated / Silk / Gloss (MC)'}</option>
+                                <option value="munken">{t('pricing.smoke.paper.munken') || 'Munken (Natural / Cream)'}</option>
+                                <option value="lux">{t('pricing.smoke.paper.lux') || 'Lux Cream / Bulky'}</option>
+                            </optgroup>
+                            {printhouseMaterials.length > 0 && (
+                                <optgroup label={`${t('pricing.smoke.paper.dbGroup') || 'Paper Database'} (${printhouseMaterials.length})`}>
+                                    {printhouseMaterials.map(m => (
+                                        <option key={m.id} value={`mat:${m.id}`}>
+                                            {m.material_name}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            )}
                         </select>
                         <input
                             id="input-paper-weight"
