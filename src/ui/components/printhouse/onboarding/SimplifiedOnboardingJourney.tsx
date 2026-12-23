@@ -103,10 +103,19 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
     const initPricingForTarget = initialPricingDrafts?.[targetFam];
 
     // ── Wizard Step (1..5) ──
+    const isUploadedPdfDraft = (draft: FamilyPricingSessionDraft | undefined) =>
+        Boolean(
+            draft &&
+            draft.offer?.runs?.length > 0 &&
+            (Boolean(draft.uploadedFileName) ||
+                String(draft.offer?.evidenceId || '').startsWith('qdoc-') ||
+                String(draft.offer?.quoteRef || '').startsWith('qdoc-'))
+        );
+
     const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(() => {
         if (initPricingForTarget?.step) {
             // In guided mode, skip legacy cached Step 3 for uploaded PDFs and land straight on Step 4 (Compare + Live Test Calculator)
-            if (isGuidedMode && initPricingForTarget.step === 3 && initPricingForTarget.entryMode === 'UPLOAD_PDF' && Boolean(initPricingForTarget.uploadedFileName) && initPricingForTarget.offer?.runs?.length > 0) {
+            if (isGuidedMode && initPricingForTarget.step === 3 && isUploadedPdfDraft(initPricingForTarget)) {
                 return 4;
             }
             return initPricingForTarget.step;
@@ -403,9 +412,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
                 isGuidedMode &&
                 !options?.stepOverride &&
                 targetDraft.step === 3 &&
-                targetDraft.entryMode === 'UPLOAD_PDF' &&
-                Boolean(targetDraft.uploadedFileName) &&
-                targetDraft.offer?.runs?.length > 0
+                isUploadedPdfDraft(targetDraft)
             ) ? 4 : (options?.stepOverride ?? targetDraft.step);
             setCurrentStep(resolvedStep);
             setSessionId(targetDraft.sessionId);
@@ -703,7 +710,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
             });
 
             updateFamilyStatus(uploadFamilyId, 'QUOTE_ADDED', extractedRuns.length);
-            setCurrentStep(3);
+            setCurrentStep(isGuidedMode ? 4 : 3);
         } catch (err: any) {
             if (uploadRequestIdRef.current === thisUploadId && selectedFamilyIdRef.current === uploadFamilyId) {
                 setUploadError(normalizeUiError(err, t('compare.errProcessPdf')));
@@ -811,7 +818,7 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
 
             updateFamilyStatus(selectedFamilyIdRef.current, 'QUOTE_ADDED', extractedRuns.length);
             setDuplicateEvidence(null);
-            setCurrentStep(3);
+            setCurrentStep(isGuidedMode ? 4 : 3);
         } catch (err: any) {
             setUploadError(normalizeUiError(err, t('compare.errReopenEvidence')));
         } finally {
@@ -1265,105 +1272,8 @@ export const SimplifiedOnboardingJourney: React.FC<SimplifiedOnboardingJourneyPr
 
     return (
         <div className="w-full max-w-[1440px] mx-auto space-y-5 animate-in fade-in duration-200">
-            {/* ── Stepper Navigation Bar: hidden in Guided Mode once an uploaded PDF is on Compare/Accept so there is zero misnavigation back to legacy steps ── */}
-            {isGuidedMode ? (
-                (currentStep >= 4 && Boolean(uploadedFileName)) ? null : (
-                <div className="bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 px-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                            <span className="w-2 h-2 rounded-full bg-[#dc0000]" />
-                            <span>
-                                {currentStep === 2 ? (t('guided.pricing.substepAdd') || '1. Añadir oferta') :
-                                 currentStep === 3 ? (t('guided.pricing.substepReview') || '2. Revisar especificación') :
-                                 currentStep === 4 ? (t('guided.pricing.substepCompare') || '3. Comparar precios') :
-                                 (t('guided.pricing.substepAccept') || '4. Aceptar propuesta')}
-                            </span>
-                        </span>
-                        <span className="text-xs text-zinc-500 font-medium">
-                            {currentStep === 2 ? (t('guided.pricing.substepAddDesc') || 'Aporta un presupuesto de referencia') :
-                             currentStep === 3 ? (t('guided.pricing.substepReviewDesc') || 'Verifica tiradas y formatos') :
-                             currentStep === 4 ? (t('guided.pricing.substepCompareDesc') || 'Calcula y compara con el motor') :
-                             (t('guided.pricing.substepAcceptDesc') || 'Confirma tus tarifas industriales')}
-                        </span>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                        {[
-                            { 
-                                num: 2, 
-                                label: t('guided.pricing.substepAddShort') || 'Oferta',
-                                lockedReason: ''
-                            },
-                            { 
-                                num: 3, 
-                                label: t('guided.pricing.substepReviewShort') || 'Revisión',
-                                lockedReason: t('guided.pricing.stepLockedQuoteRequired') || 'Aporta primero un presupuesto en PDF o introduce los datos manualmente para revisar especificaciones'
-                            },
-                            { 
-                                num: 4, 
-                                label: t('guided.pricing.substepCompareShort') || 'Cálculo',
-                                lockedReason: t('guided.pricing.stepLockedReviewRequired') || 'Revisa y valida las especificaciones antes de comparar cálculos'
-                            },
-                            { 
-                                num: 5, 
-                                label: t('guided.pricing.substepAcceptShort') || 'Aceptación',
-                                lockedReason: t('guided.pricing.stepLockedCalcRequired') || 'Compara los precios con el motor de cálculo antes de aceptar la propuesta'
-                            }
-                        ].map(st => {
-                            const isCur = currentStep === st.num;
-                            const isDone = currentStep > st.num;
-                            const isAccessible = st.num <= currentStep || (st.num === 2);
-
-                            return (
-                                <button
-                                    key={st.num}
-                                    type="button"
-                                    title={!isAccessible ? st.lockedReason : undefined}
-                                    aria-disabled={!isAccessible}
-                                    onClick={() => {
-                                        if (isAccessible) {
-                                            setLockedStepNotice(null);
-                                            setCurrentStep(st.num as any);
-                                        } else {
-                                            // Provide immediate accessible touch/click feedback on mobile
-                                            setLockedStepNotice(st.lockedReason || null);
-                                        }
-                                    }}
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                                        isCur
-                                            ? 'bg-[#dc0000] text-white shadow-2xs cursor-default'
-                                            : isDone
-                                                ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 cursor-pointer'
-                                                : isAccessible
-                                                    ? 'bg-zinc-100 dark:bg-zinc-800/60 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 cursor-pointer'
-                                                    : 'bg-zinc-100 dark:bg-zinc-800/40 text-zinc-400 dark:text-zinc-600 opacity-60 cursor-not-allowed'
-                                    }`}
-                                >
-                                    <span>{isDone ? '✓ ' : ''}{st.label}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {/* Accessible touch notice for locked steps on mobile/tablet */}
-                    {lockedStepNotice && (
-                        <div 
-                            role="status" 
-                            aria-live="polite"
-                            className="mt-2.5 p-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-center justify-between gap-2"
-                        >
-                            <span>ℹ️ {lockedStepNotice}</span>
-                            <button
-                                type="button"
-                                onClick={() => setLockedStepNotice(null)}
-                                className="text-amber-700 dark:text-amber-300 font-bold text-[11px] px-1.5 py-0.5 rounded hover:bg-amber-200/50"
-                            >
-                                ✕
-                            </button>
-                        </div>
-                    )}
-                </div>
-                )
-            ) : (
+            {/* ── Stepper Navigation Bar: hidden completely in Guided Mode to prevent misnavigation back to legacy steps ── */}
+            {isGuidedMode ? null : (
                 <div className="bg-white dark:bg-[#18181b] border border-zinc-200 dark:border-zinc-800 rounded-2xl p-3 sm:p-4 shadow-2xs">
                     <div className="flex items-center gap-3 mb-3 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
                         <DotChatAvatar size={44} state={onboardingDotState} />
