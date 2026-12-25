@@ -2205,8 +2205,10 @@ export const en = {
   'pricing.smoke.coverPrint.4_4': '4/4 Both',
   'pricing.smoke.coverPrint.1_0': '1/0 B&W',
   'pricing.smoke.binding.hardcover': 'Hardcover',
-  'pricing.smoke.binding.threadSewn': 'Thread Sewn',
-  'pricing.smoke.binding.perfectBound': 'Perfect Bound',
+  'pricing.smoke.binding.hardcoverSewn': 'Hardcover (Sewn)',
+  'pricing.smoke.binding.hardcoverGlued': 'Hardcover (Glued)',
+  'pricing.smoke.binding.threadSewn': 'Softcover (Sewn)',
+  'pricing.smoke.binding.perfectBound': 'Softcover (Glued)',
   'pricing.smoke.binding.saddleStitch': 'Saddle Stitch',
   'pricing.smoke.binding.wireO': 'Wire-O',
   'pricing.smoke.binding.spiral': 'Spiral',
@@ -2415,6 +2417,7 @@ export const en = {
 
   // Guided Stage C: Neutral Titles & Methods
   'guided.stageC.titleNeutral': 'Set up your manufacturing rates and prices',
+  'guided.stageC.titleCalculator': 'Check your prices for all products',
   'guided.stageC.subtitleNeutral': 'Choose how you want to configure your rates. You can start with an industry template, calibrate with an actual quote, or enter your cost matrices directly.',
   'guided.pricing.methodsSubtitle': 'Choose the method that best fits your print shop. You can use different methods for different product families without losing previous work.',
   'guided.pricing.methodTemplateBadge': 'Quick start',

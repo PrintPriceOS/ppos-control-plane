@@ -54,8 +54,7 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
         if (s === 'thread sewn' || s === 'sewn' || s === 'thread-sewn') return 'thread sewn';
         if (s === 'perfect bound' || s === 'perfect' || s === 'pb') return 'perfect bound';
         if (s === 'saddle stitch' || s === 'saddle' || s === 'st') return 'saddle stitch';
-        if (s === 'wire-o' || s === 'wire_o' || s === 'wireo') return 'wire-o';
-        if (s === 'spiral') return 'spiral';
+        if (s === 'wire-o' || s === 'wire_o' || s === 'wireo' || s === 'spiral') return 'wire-o';
         return s;
     };
 
@@ -83,6 +82,7 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
         paper_weight_cover: getInitialValue('paper_weight_cover', 300),
         lamination: getInitialValue('lamination', 'matt'),
         binding_method: normalizeBinding(getInitialValue('binding_method', 'perfect bound')),
+        block_binding_method: getInitialValue('block_binding_method', ''),
         delivery_country: getInitialValue('delivery_country', '')
     });
 
@@ -516,22 +516,34 @@ export const GovernedQuoteSmokeTest: React.FC<GovernedQuoteSmokeTestProps> = ({
                     <div className="flex items-center gap-1.5">
                         <select
                             id="select-binding-method"
-                            value={spec.binding_method || 'perfect bound'}
+                            value={
+                                spec.binding_method === 'hardcover'
+                                    ? (spec.block_binding_method === 'perfect bound' ? 'hardcover_glued' : 'hardcover_sewn')
+                                    : (spec.binding_method === 'spiral' ? 'wire-o' : (spec.binding_method || 'perfect bound'))
+                            }
                             onChange={e => {
-                                const nextBinding = e.target.value;
-                                updateSpecField('binding_method', nextBinding);
-                                if (nextBinding === 'hardcover' && spec.cover_print === '4/4') {
-                                    updateSpecField('cover_print', '4/0');
+                                const val = e.target.value;
+                                if (val === 'hardcover_sewn') {
+                                    updateSpecField('binding_method', 'hardcover');
+                                    updateSpecField('block_binding_method', 'thread sewn');
+                                    if (spec.cover_print === '4/4') updateSpecField('cover_print', '4/0');
+                                } else if (val === 'hardcover_glued') {
+                                    updateSpecField('binding_method', 'hardcover');
+                                    updateSpecField('block_binding_method', 'perfect bound');
+                                    if (spec.cover_print === '4/4') updateSpecField('cover_print', '4/0');
+                                } else {
+                                    updateSpecField('binding_method', val);
+                                    updateSpecField('block_binding_method', val === 'thread sewn' ? 'thread sewn' : val === 'perfect bound' ? 'perfect bound' : '');
                                 }
                             }}
                             className="w-1/2 px-2 py-2 bg-zinc-50 dark:bg-zinc-800/80 border border-zinc-200 dark:border-zinc-700 rounded-xl text-zinc-900 dark:text-white font-medium focus:ring-2 focus:ring-[#dc0000]/20 focus:outline-none"
                         >
-                            <option value="hardcover">{t('pricing.smoke.binding.hardcover') || 'Hardcover'}</option>
-                            <option value="thread sewn">{t('pricing.smoke.binding.threadSewn') || 'Thread Sewn'}</option>
-                            <option value="perfect bound">{t('pricing.smoke.binding.perfectBound') || 'Perfect Bound'}</option>
-                            <option value="saddle stitch">{t('pricing.smoke.binding.saddleStitch') || 'Saddle Stitch'}</option>
+                            <option value="hardcover_sewn">{t('pricing.smoke.binding.hardcoverSewn') || 'Hardcover (Sewn)'}</option>
+                            <option value="hardcover_glued">{t('pricing.smoke.binding.hardcoverGlued') || 'Hardcover (Glued)'}</option>
+                            <option value="thread sewn">{t('pricing.smoke.binding.threadSewn') || 'Softcover (Sewn)'}</option>
+                            <option value="perfect bound">{t('pricing.smoke.binding.perfectBound') || 'Softcover (Glued)'}</option>
                             <option value="wire-o">{t('pricing.smoke.binding.wireO') || 'Wire-O'}</option>
-                            <option value="spiral">{t('pricing.smoke.binding.spiral') || 'Spiral'}</option>
+                            <option value="saddle stitch">{t('pricing.smoke.binding.saddleStitch') || 'Saddle Stitch'}</option>
                         </select>
                         <select
                             id="select-lamination"

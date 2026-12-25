@@ -2205,8 +2205,10 @@ export const de = {
   'pricing.smoke.coverPrint.4_4': '4/4 Beidseitig',
   'pricing.smoke.coverPrint.1_0': '1/0 Vorderseite S/W',
   'pricing.smoke.binding.hardcover': 'Hardcover (Buchdecke)',
-  'pricing.smoke.binding.threadSewn': 'Fadenheftung',
-  'pricing.smoke.binding.perfectBound': 'Klebebindung (Softcover)',
+  'pricing.smoke.binding.hardcoverSewn': 'Hardcover (Fadenheftung)',
+  'pricing.smoke.binding.hardcoverGlued': 'Hardcover (Klebebindung)',
+  'pricing.smoke.binding.threadSewn': 'Softcover (Fadenheftung)',
+  'pricing.smoke.binding.perfectBound': 'Softcover (Klebebindung)',
   'pricing.smoke.binding.saddleStitch': 'Rückstichheftung',
   'pricing.smoke.binding.wireO': 'Wire-O',
   'pricing.smoke.binding.spiral': 'Spirale',
@@ -2415,6 +2417,7 @@ export const de = {
 
   // Guided Stage C: Neutral Titles & Methods
   'guided.stageC.titleNeutral': 'Richten Sie Ihre Fertigungstarife und Preise ein',
+  'guided.stageC.titleCalculator': 'Preise für alle Produkte prüfen',
   'guided.stageC.subtitleNeutral': 'Wählen Sie, wie Sie Ihre Tarife konfigurieren möchten. Sie können mit einer Industrievorlage starten, mit einem echten Angebot kalibrieren oder Ihre Kostenmatrizen direkt eingeben.',
   'guided.pricing.methodsSubtitle': 'Wählen Sie die Methode, die am besten zu Ihrer Druckerei passt. Sie können für unterschiedliche Produktfamilien unterschiedliche Methoden wählen, ohne bisherige Arbeit zu verlieren.',
   'guided.pricing.methodTemplateBadge': 'Schnellstart',

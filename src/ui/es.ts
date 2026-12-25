@@ -2205,8 +2205,10 @@ export const es = {
   'pricing.smoke.coverPrint.4_4': '4/4 Ambas caras',
   'pricing.smoke.coverPrint.1_0': '1/0 Anverso B/N',
   'pricing.smoke.binding.hardcover': 'Tapa dura (Cartoné)',
-  'pricing.smoke.binding.threadSewn': 'Cosido con hilo',
-  'pricing.smoke.binding.perfectBound': 'Fresada rústica',
+  'pricing.smoke.binding.hardcoverSewn': 'Tapa dura (Cosido)',
+  'pricing.smoke.binding.hardcoverGlued': 'Tapa dura (Fresado)',
+  'pricing.smoke.binding.threadSewn': 'Tapa blanda (Cosido)',
+  'pricing.smoke.binding.perfectBound': 'Tapa blanda (Fresado)',
   'pricing.smoke.binding.saddleStitch': 'Grapa caballete',
   'pricing.smoke.binding.wireO': 'Wire-O',
   'pricing.smoke.binding.spiral': 'Espiral',
@@ -2414,6 +2416,7 @@ export const es = {
 
   // Guided Stage C: Neutral Titles & Methods
   'guided.stageC.titleNeutral': 'Configura tus tarifas y precios de fabricación',
+  'guided.stageC.titleCalculator': 'Comprueba tus precios para todos los productos',
   'guided.stageC.subtitleNeutral': 'Elige cómo quieres configurar tus tarifas. Puedes partir de una plantilla industrial, calibrar con un presupuesto real o introducir tus matrices de costes directamente.',
   'guided.pricing.methodsSubtitle': 'Selecciona el método que mejor se adapte a tu taller. Puedes aplicar métodos distintos a familias distintas sin perder el trabajo previo.',
   'guided.pricing.methodTemplateBadge': 'Configuración rápida',

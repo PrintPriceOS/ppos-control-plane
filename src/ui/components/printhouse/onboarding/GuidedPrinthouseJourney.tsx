@@ -1481,6 +1481,12 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                         }));
                     };
 
+                    const activeCont = draft.pricingContinuity?.[effectiveActiveFamilyId];
+                    const isCalculatorActive = activeMethod === 'ASSISTANT' && Boolean(
+                        activeCont?.uploadedFileName ||
+                        String(activeCont?.evidenceId || activeCont?.offer?.quoteRef || '').startsWith('qdoc-')
+                    );
+
                     return (
                         <div className="space-y-6">
                             {/* Stage C Header */}
@@ -1490,7 +1496,9 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                                         {t('guided.stageC.badge') || 'Etapa 3 de 4 · Tus precios'}
                                     </span>
                                     <h2 className="text-2xl font-black text-zinc-900 dark:text-zinc-100 tracking-tight">
-                                        {t('guided.stageC.titleNeutral') || 'Configura tus tarifas y precios de fabricación'}
+                                        {isCalculatorActive
+                                            ? (t('guided.stageC.titleCalculator') || 'Check your prices for all products')
+                                            : (t('guided.stageC.titleNeutral') || 'Configura tus tarifas y precios de fabricación')}
                                     </h2>
                                     <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                                         {activeMethod ? (
@@ -1510,7 +1518,7 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
 
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0">
-                                    {activeMethod && (
+                                    {activeMethod && !isCalculatorActive && (
                                         <button
                                             type="button"
                                             onClick={handleClearMethod}
@@ -1530,7 +1538,8 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                                 </div>
                             </div>
 
-                            {/* Enabled Families Selector (Strictly restricted to enabledFamilies) */}
+                            {/* Enabled Families Selector: hidden in calculator-first ASSISTANT mode since products are chosen directly inside the calculator */}
+                            {!isCalculatorActive && (
                             <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl bg-zinc-100/70 dark:bg-zinc-900/50 border border-zinc-200 dark:border-zinc-800">
                                 <div className="flex flex-wrap items-center gap-2">
                                     <span className="text-xs font-bold text-zinc-500 mr-1">
@@ -1575,6 +1584,7 @@ export const GuidedPrinthouseJourney: React.FC<GuidedPrinthouseJourneyProps> = (
                                     {t('guided.pricing.changeProducts') || 'Cambiar productos'}
                                 </button>
                             </div>
+                            )}
 
                             {!printerNodeId && (
                                 <div role="alert" className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs font-medium flex items-start justify-between gap-3">
